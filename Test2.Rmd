@@ -2,5 +2,59 @@
 if (!require("BiocManager", quietly = TRUE))
   install.packages("BiocManager")
 BiocManager::install(c("TCGAbiolinks", "maftools", "SummarizedExperiment"))
+
+project <- "TCGA-ESCA" 
+query_maf <- GDCquery(
+  project = project,
+  data.category = "Simple Nucleotide Variation",
+  access = "open", 
+  data.type = "Masked Somatic Mutation",
+  workflow.type = "Aliquot Ensemble Somatic Variant Merging and Masking"
+)
+
+GDCdownload(query_maf)
+maf_data <- GDCprepare(query_maf)
+
+query_cnv <- GDCquery(
+  project = project,
+  data.category = "Copy Number Variation",
+  access = "open",
+  data.type = "Masked Copy Number Segment"
+)
+
+GDCdownload(query_cnv)
+cnv_data <- GDCprepare(query_cnv)
+
+lastAnalyseDate <- getFirehoseAnalyzeDates(1)
+gistic <- getFirehoseData(
+  dataset = "ESCA",
+  gistic2_Date = lastAnalyseDate,
+  GISTIC = TRUE
+)
+
+gistic_allbygene <- getData(
+  gistic,
+  type = "GISTIC", 
+  platform = "AllByGene"
+)
+
+gistic_thresholedbygene <- getData(
+  gistic,
+  type = "GISTIC", 
+  platform = "ThresholdedByGene"
+)
+query <- GDCquery(
+  project = project, 
+  data.category = "Transcriptome Profiling", 
+  data.type = "Gene Expression Quantification", 
+  workflow.type = "STAR - Counts"
+) 
+
+GDCdownload(query)
+data_se <- GDCprepare(query)
+
+tpm_matrix <- assay(data_se, "tpm_unstrand")
+
+sample_metadata <- colData(data_se)
 ```
 
