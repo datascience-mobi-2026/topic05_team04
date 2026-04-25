@@ -3,10 +3,15 @@ title: "Daten"
 output: html_document
 ---
 
+Daten laden und in Variablen zwischenspeichern:
 ```{r}
 if (!require("BiocManager", quietly = TRUE))
   install.packages("BiocManager")
 BiocManager::install(c("TCGAbiolinks", "maftools", "SummarizedExperiment"))
+
+library(TCGAbiolinks)
+library(maftools)
+library(SummarizedExperiment)
 
 project <- "TCGA-ESCA" 
 query_maf <- GDCquery(
@@ -30,24 +35,25 @@ query_cnv <- GDCquery(
 GDCdownload(query_cnv)
 cnv_data <- GDCprepare(query_cnv)
 
-lastAnalyseDate <- getFirehoseAnalyzeDates(1)
-gistic <- getFirehoseData(
-  dataset = "ESCA",
-  gistic2_Date = lastAnalyseDate,
-  GISTIC = TRUE
-)
+# lastAnalyseDate <- getFirehoseAnalyzeDates(1)
+# gistic <- getFirehoseData(
+#   dataset = "ESCA",
+#   gistic2_Date = lastAnalyseDate,
+#   GISTIC = TRUE
+# )
+# 
+# gistic_allbygene <- getData(
+#   gistic,
+#   type = "GISTIC", 
+#   platform = "AllByGene"
+# )
+# 
+# gistic_thresholdedbygene <- getData(
+#   gistic,
+#   type = "GISTIC", 
+#   platform = "ThresholdedByGene"
+# )
 
-gistic_allbygene <- getData(
-  gistic,
-  type = "GISTIC", 
-  platform = "AllByGene"
-)
-
-gistic_thresholedbygene <- getData(
-  gistic,
-  type = "GISTIC", 
-  platform = "ThresholdedByGene"
-)
 query <- GDCquery(
   project = project, 
   data.category = "Transcriptome Profiling", 
@@ -63,3 +69,49 @@ tpm_matrix <- assay(data_se, "tpm_unstrand")
 sample_metadata <- colData(data_se)
 ```
 
+Optional: Daten zwischenspeichern, damit man sie nicht jedes mal neu laden muss:
+```{r}
+saveRDS(maf_data, "maf_data.rds")
+saveRDS(cnv_data, "cnv_data.rds")
+saveRDS(data_se, "data_se.rds")
+```
+
+Daten lassen sich dann in jedem R-Markdown wieder abrufen durch: 
+```{r}
+maf_data <- readRDS("maf_data.rds")
+cnv_data <- readRDS("cnv_data.rds")
+data_se  <- readRDS("data_se.rds")
+```
+
+
+Überblick über die einzelnen Datensätze:
+
+MAF (Mutation Annotation Format)
+```{r}
+dim(maf_data)
+head(maf_data[,1:5])
+```
+
+CNV
+```{r}
+dim(cnv_data)
+head(cnv_data[,1:5])
+```
+
+data_se --> RNA-Sequenzierungsdaten
+```{r}
+dim(data_se)
+head(data_se[,1:5])
+```
+
+TPM-Matrix
+```{r}
+dim(tpm_matrix)
+head(tpm_matrix[,1:5])
+```
+
+Metadaten --> Information über jeden einzelnen Patienten
+```{r}
+dim(sample_metadata)
+head(sample_metadata[,1:5])
+```
