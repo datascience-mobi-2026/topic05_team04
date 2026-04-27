@@ -68,6 +68,21 @@ tpm_matrix <- assay(data_se, "tpm_unstrand")
 
 sample_metadata <- colData(data_se)
 ```
+GISTIC-Alternative (vorgeschlagen von Claude):
+
+```{r}
+query_gistic <- GDCquery(
+  project = project,
+  data.category = "Copy Number Variation",
+  data.type = "Gene Level Copy Number Scores",
+  access = "open"
+)
+
+GDCdownload(query_gistic)
+gistic_data <- GDCprepare(query_gistic)
+gistic_allbygene <- assay(gistic_data, "copy_number")
+gistic_thresholdedbygene <- assay(gistic_data, "thresholded_copy_number")
+```
 
 Optional: Daten zwischenspeichern, damit man sie nicht jedes mal neu laden muss:
 ```{r}
@@ -89,35 +104,41 @@ data_se  <- readRDS("data_se.rds")
 MAF (Mutation Annotation Format):
 29760 Zeilen --> Mutationen
 140 Spalten --> Daten zu Mutationen (also z.B. auf welchem Chromosom, Startposition, Endposition, nonsense/missense/silent, Konsequenz für Protein etc.)
-
 ```{r}
 dim(maf_data)
 head(maf_data)
+colnames(maf_data)
 ```
 
 CNV (Copy Number Variations):
 96230 Zeilen --> Chromosomenabschnitte
 7 Spalten --> Chromosom, Start, Ende, Probenanzahl, log2(Kopienzahl), Sample
-
 ```{r}
 dim(cnv_data)
 head(cnv_data)
+colnames(cnv_data)
 ```
 
-data_se --> RNA-Sequenzierungsdaten
+TPM-Matrix ()
+Zeilen --> 60660 Gene
+Spalten --> Samples, d.h. Patienten
 ```{r}
-dim(data_se)
-head(data_se[,1:5])
+# dim(tpm_matrix)
+# head(tpm_matrix)
+# tpm_matrix[1:5, 1:5]
+rownames(tpm_matrix)[1:5]
+colnames(tpm_matrix)[1:5]
 ```
 
-TPM-Matrix
+data_se (allgemein Expressionsdaten, enthält auch tpm und metadaten)
 ```{r}
-dim(tpm_matrix)
-head(tpm_matrix[,1:5])
+assayNames(data_se)
 ```
 
-Metadaten --> Information über jeden einzelnen Patienten
+Metadaten (Information über jeden einzelnen Patienten):
+
 ```{r}
 dim(sample_metadata)
-head(sample_metadata[,1:5])
+# head(sample_metadata)
+colnames(sample_metadata)
 ```
