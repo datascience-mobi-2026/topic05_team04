@@ -86,16 +86,22 @@ data_se  <- readRDS("data_se.rds")
 
 Überblick über die einzelnen Datensätze:
 
-MAF (Mutation Annotation Format)
+MAF (Mutation Annotation Format):
+29760 Zeilen --> Mutationen
+140 Spalten --> Daten zu Mutationen (also z.B. auf welchem Chromosom, Startposition, Endposition, nonsense/missense/silent, Konsequenz für Protein etc.)
+
 ```{r}
 dim(maf_data)
-head(maf_data[,1:5])
+head(maf_data)
 ```
 
-CNV
+CNV (Copy Number Variations):
+96230 Zeilen --> Chromosomenabschnitte
+7 Spalten --> Chromosom, Start, Ende, Probenanzahl, log2(Kopienzahl), Sample
+
 ```{r}
 dim(cnv_data)
-head(cnv_data[,1:5])
+head(cnv_data)
 ```
 
 data_se --> RNA-Sequenzierungsdaten
