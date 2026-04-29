@@ -100,6 +100,7 @@ data_se  <- readRDS("data_se.rds")
 
 
 Überblick über die einzelnen Datensätze:
+I. Genomische Daten:
 
 MAF (Mutation Annotation Format):
 29760 Zeilen --> Mutationen
@@ -110,7 +111,7 @@ head(maf_data)
 colnames(maf_data)
 ```
 
-CNV (Copy Number Variations):
+CNV (Copy Number Variations --> vererbte Kopienzahlveränderungen im ganzen Körper):
 96230 Zeilen --> Chromosomenabschnitte
 7 Spalten --> Chromosom, Start, Ende, Probenanzahl, log2(Kopienzahl), Sample
 ```{r}
@@ -118,6 +119,10 @@ dim(cnv_data)
 head(cnv_data)
 colnames(cnv_data)
 ```
+GISTIC: sCNA-Daten (Kopienzahlveränderungen nur im Tumor)
+--> Daten nicht verfügbar
+
+II. Transkriptomische Daten:
 
 TPM-Matrix ()
 Zeilen --> 60660 Gene
