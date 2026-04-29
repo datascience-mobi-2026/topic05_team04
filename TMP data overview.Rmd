@@ -1,0 +1,29 @@
+---
+title: "TMP data overview"
+output: html_document
+---
+
+TPM-Matrix (Transcripts per Million):
+Zeilen --> 60660 Gene
+Spalten --> Samples, d.h. Patienten
+
+```{r}
+dim(tpm_matrix)
+```
+
+```{r}
+head(tpm_matrix)
+
+```
+
+```{r}
+tpm_matrix[1:10, 1:3]
+```
+
+```{r}
+rownames(tpm_matrix)[1:10]
+```
+
+```{r}
+colnames(tpm_matrix)[1:10]
+```
