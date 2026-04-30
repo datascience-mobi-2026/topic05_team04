@@ -3,6 +3,11 @@ title: "TMP data overview"
 output: html_document
 ---
 
+```{r}
+install.packages("DT")
+library(DT)
+```
+
 TPM-Matrix (Transcripts per Million):
 Zeilen --> 60660 Gene
 Spalten --> Samples, d.h. Patienten
@@ -26,4 +31,29 @@ rownames(tpm_matrix)[1:10]
 
 ```{r}
 colnames(tpm_matrix)[1:10]
+```
+
+```{r}
+max(tpm_matrix)
+row_maxes <- apply(tpm_matrix, 1, max)
+max(row_maxes)
+which.max(row_maxes)
+```
+
+```{r}
+col_maxes <- apply(tpm_matrix, 2, max)
+max(col_maxes)         
+which.max(col_maxes)
+```
+
+```{r}
+sample_metadata[186, 12:15]
+```
+
+```{r}
+datatable(tpm_matrix[1:5, 1:4])
+```
+
+```{r}
+rownames(sample_metadata)
 ```
