@@ -8,22 +8,26 @@ date: "2026-04-29"
 knitr::opts_chunk$set(echo = TRUE)
 ```
 
-## R Markdown
-
-This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
-
-When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
-
-```{r cars}
-summary(cars)
+```{r}
+cnv_data <- readRDS("cnv_data.rds")
 ```
 
-## Including Plots
-
-You can also embed plots, for example:
-
-```{r pressure, echo=FALSE}
-plot(pressure)
+```{r}
+dim(cnv_data)
+head(cnv_data)
+colnames(cnv_data)
 ```
 
-Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
+The most useful primary genomics papers in this set are the 2014 Nature Genetics study, the 2015 AJHG mutational-signature paper, the 2017 integrated ESCC analysis, and the 2020 508-genome Cell Research paper. [^1][^2][^3]
+
+For a quick framing, the literature says ESCA is clinically serious and genomically messy: survival is poor, incidence varies a lot by geography and subtype, and ESCC in particular shows high inter- and intratumor heterogeneity with frequent TP53, PIK3CA, NOTCH1, KMT2D, and related pathway alterations. [^4][^5]
+
+[^1]: Lin et al., 2014. Genomic and molecular characterization of esophageal squamous cell carcinoma. Nature Genetics.
+
+[^2]: Zhang et al., 2020. Genomic Analyses Reveal Mutational Signatures and Frequently Altered Genes in Esophageal Squamous Cell Carcinoma. American Journal of Human Genetics.
+
+[^3]: Cui et al., 2020. Whole-genome sequencing of 508 patients identifies key molecular features associated with poor prognosis in esophageal squamous cell carcinoma. Cell Research.
+
+[^4]: Sheikh et al., 2023. Current Status and Future Prospects for Esophageal Cancer. Cancers.
+
+[^5]: Gupta & Kumar, 2017. Worldwide incidence, mortality and time trends for cancer of the oesophagus. European Journal of Cancer Prevention.
