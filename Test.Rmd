@@ -31,4 +31,7 @@ so jetzt
 jungäää
 leck
 test
+<<<<<<< HEAD
+=======
 
+>>>>>>> 00580414cafe78acf857358ed5d7f44cacdb3d49
