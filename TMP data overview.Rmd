@@ -3,22 +3,67 @@ title: "TMP data overview"
 output: html_document
 ---
 
+Install packages, to visualize data better:
 ```{r}
 install.packages("DT")
 library(DT)
 ```
 
-TPM-Matrix (Transcripts per Million):
-Zeilen --> 60660 Gene
-Spalten --> Samples, d.h. Patienten
+Summary of assays in data_se (only tpm_unstrand actually relevant):
+```{r}
+assayNames(data_se)
+```
 
+Summary of rowData (metadata about genes, i.e. Gene ID, coding/non-coding etc.):
+```{r}
+rowData(data_se[1:3,])
+```
+
+Summary of colData (metadata about patients, identical with sample_metadata):
+```{r}
+colData(data_se)[1:3, 1:8]
+```
+Patient-metadata-categories:
+```{r}
+colnames(colData(data_se))
+```
+
+Alcohol:
+```{r}
+colData(data_se)$alcohol_history
+sum(is.na(colData(data_se)$alcohol_history))
+```
+```{r}
+colData(data_se)$alcohol_days_per_week
+sum(is.na(colData(data_se)$alcohol_days_per_week))
+```
+
+Smoking:
+```{r}
+colData(data_se)$tobacco_smoking_status
+sum(is.na(colData(data_se)$tobacco_smoking_status))
+```
+```{r}
+colData(data_se)$alcohol_drinks_per_day
+```
+
+
+Summary of sample size for metadata categories:
+```{r}
+apply(colData(data_se), 2, function(x) sum(is.na(x)))
+```
+
+TPM-Matrix (Transcripts per Million):
+Rows --> 60 660 genes
+Columns --> Samples, i.e. patients
+
+Dimension:
 ```{r}
 dim(tpm_matrix)
 ```
 
 ```{r}
 head(tpm_matrix)
-
 ```
 
 ```{r}
@@ -54,6 +99,14 @@ sample_metadata[186, 12:15]
 datatable(tpm_matrix[1:5, 1:4])
 ```
 
+Match rows with gene names:
 ```{r}
-rownames(sample_metadata)
+tp53_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "TP53"]
+tp53_id
+tpm_matrix[tp53_id, 1:5]
+```
+```{r}
+tert_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "TERT"]
+tert_id
+tpm_matrix[tert_id, 1:5]
 ```
