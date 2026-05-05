@@ -52,6 +52,12 @@ Number of NAs for metadata categories:
 ```{r}
 apply(colData(data_se), 2, function(x) sum(is.na(x)))
 ```
+Vital status:
+```{r}
+colData(data_se)[colData(data_se)$tissue_type == "Tumor",]$vital_status
+sum(colData(data_se)[colData(data_se)$tissue_type == "Tumor",]$vital_status == "Alive")
+sum(colData(data_se)[colData(data_se)$tissue_type == "Tumor",]$vital_status == "Dead")
+```
 
 TPM-Matrix (Transcripts per Million):
 Rows --> 60 660 genes
