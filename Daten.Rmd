@@ -71,18 +71,42 @@ sample_metadata <- colData(data_se)
 GISTIC-Alternative (vorgeschlagen von Claude):
 
 ```{r}
-query_gistic <- GDCquery(
-  project = project,
-  data.category = "Copy Number Variation",
-  data.type = "Gene Level Copy Number Scores",
-  access = "open"
+# query_gistic <- GDCquery(
+#   project = project,
+#   data.category = "Copy Number Variation",
+#   data.type = "Gene Level Copy Number Scores",
+#   access = "open"
+# )
+# 
+# GDCdownload(query_gistic)
+# gistic_data <- GDCprepare(query_gistic)
+# gistic_allbygene <- assay(gistic_data, "copy_number")
+# gistic_thresholdedbygene <- assay(gistic_data, "thresholded_copy_number")
+```
+
+GISTIC-Alternative von Niklas:
+```{r}
+BiocManager::install("RTCGAToolbox")
+library(RTCGAToolbox)
+
+
+getFirehoseDatasets()
+getFirehoseRunningDates(last = 3)
+getFirehoseAnalyzeDates(last = 3)
+
+lastAnalyseDate <- getFirehoseAnalyzeDates(1)
+
+gistic <- getFirehoseData(
+  dataset = "ESCA",
+  gistic2Date = lastAnalyseDate,
+  GISTIC = TRUE
 )
 
-GDCdownload(query_gistic)
-gistic_data <- GDCprepare(query_gistic)
-gistic_allbygene <- assay(gistic_data, "copy_number")
-gistic_thresholdedbygene <- assay(gistic_data, "thresholded_copy_number")
+gistic_allbygene <- getData(gistic, type = "GISTIC", platform = "AllByGene")
+gistic_thresholdedbygene <- getData(gistic, type = "GISTIC", platform = "ThresholdedByGene")
 ```
+
+
 
 Optional: Daten zwischenspeichern, damit man sie nicht jedes mal neu laden muss:
 ```{r}
@@ -119,8 +143,23 @@ dim(cnv_data)
 head(cnv_data)
 colnames(cnv_data)
 ```
+
+
 GISTIC: sCNA-Daten (Kopienzahlveränderungen nur im Tumor)
---> Daten nicht verfügbar
+24 776 Zeilen --> Gene
+187 Spalten --> Patienten (Samples)
+
+GISTIC normal:
+```{r}
+dim(gistic_allbygene)
+head(gistic_allbygene)
+```
+GISTIC thresholdedbygene:
+```{r}
+dim(gistic_thresholdedbygene)
+head(gistic_thresholdedbygene)
+```
+
 
 II. Transkriptomische Daten:
 
@@ -128,11 +167,11 @@ TPM-Matrix ()
 Zeilen --> 60660 Gene
 Spalten --> Samples, d.h. Patienten
 ```{r}
-# dim(tpm_matrix)
+dim(tpm_matrix)
 # head(tpm_matrix)
 # tpm_matrix[1:5, 1:5]
-rownames(tpm_matrix)[1:5]
-colnames(tpm_matrix)[1:5]
+rownames(tpm_matrix)[1:10]
+colnames(tpm_matrix)[1:10]
 ```
 
 data_se (allgemein Expressionsdaten, enthält auch tpm und metadaten)
