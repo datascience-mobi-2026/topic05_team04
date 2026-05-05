@@ -60,7 +60,7 @@ BEI ETHNICITÄT: SEHR VIELE HABEN KEINE ANGABE GEMACHT
 
 #Tumorinfo
 ```{r}
-#Welche Art von Krebs?
+#Welche Art von Krebs? Zusammenhang?
 
 library(knitr)
 primary_diaTable <- as.data.frame(table(sample_metadata$primary_diagnosis))
@@ -68,6 +68,20 @@ colnames(primary_diaTable) <- c("Art", "Anzahl")
 kable(primary_diaTable)
 ```
 2 Hauptkrebsarten: Adenocarcinoma und Squamous cell carcinoma 
+
+```{r}
+table(sample_metadata$paper_Pathologic.stage)
+
+
+barplot(table(sample_metadata$ajcc_pathologic_stage),
+        main = "Tumorstadium bei Diagnose",
+        xlab = "Stadium",
+        ylab = "Anzahl Patienten",
+        col = "lightblue",
+        las = 2,
+        ylim = c(0, 40))
+```
+Calrification: wahrschinlich zum Zeitpunkt nach der Biopsie 
 
 
 
