@@ -18,16 +18,25 @@ head(cnv_data)
 colnames(cnv_data)
 ```
 
-The most useful primary genomics papers in this set are the 2014 Nature Genetics study, the 2015 AJHG mutational-signature paper, the 2017 integrated ESCC analysis, and the 2020 508-genome Cell Research paper. [^1][^2][^3]
+Erklärung der Zeilen:
+GDC_Aliquot -> Eindeutige TCGA-ID der Tumorprobe (Aliquot UUID). Identifiziert den Patienten/Tumor exakt. Ermöglicht Matching mit anderen Daten (RNA-Seq, Klinik)
 
-For a quick framing, the literature says ESCA is clinically serious and genomically messy: survival is poor, incidence varies a lot by geography and subtype, and ESCC in particular shows high inter- and intratumor heterogeneity with frequent TP53, PIK3CA, NOTCH1, KMT2D, and related pathway alterations. [^4][^5]
+Chromosome -> Chromosomen-Nummer (1–22, X, Y). Zeigt, auf welchem Chromosom das Segment liegt.
 
-[^1]: Lin et al., 2014. Genomic and molecular characterization of esophageal squamous cell carcinoma. Nature Genetics.
+Start -> Start-Position des Segments in Basen. Beginn der CNV-Region.
 
-[^2]: Zhang et al., 2020. Genomic Analyses Reveal Mutational Signatures and Frequently Altered Genes in Esophageal Squamous Cell Carcinoma. American Journal of Human Genetics.
+End -> End-Position des Segments. Länge = End - Start + 1 (kann Mb umfassen).
 
-[^3]: Cui et al., 2020. Whole-genome sequencing of 508 patients identifies key molecular features associated with poor prognosis in esophageal squamous cell carcinoma. Cell Research.
+Num_Probes -> Anzahl der SNP-Probes/Array-Spots, die das Segment unterstützen.Zeigt Segment-Reliabilität. (Dieses Segment basiert auf N solcher Messpunkte zwischen Start und End.Bei > 50 ist es zuverlässig, bei <10 unzuverlässig)
 
-[^4]: Sheikh et al., 2023. Current Status and Future Prospects for Esophageal Cancer. Cancers.
+Segment_Mean -> Segment_Mean ist der arithmetische Mittelwert der log2(Copy Number Ratio) aller Probes/Reads innerhalb eines CNV-Segments.
+Formel: Segment_Mean = average[log₂(Tumor_CN / Normal_CN)] über alle Probes im Segment 
+•	Tumor_CN: Geschätzte Kopienzahl im Tumor (aus Signalintensität)
+•	Normal_CN: Referenz (diploid = 2 Kopien)
+•	log₂: Log-Skala zentriert um 0 für Normalzustand
+Aussage/ Interpretation: 
+	•	Amplifikation: > +0.2 bis +0.3
+	•	Deletion: < -0.2 bis -0.4
+	•	Neutral: -0.2 bis +0.2
 
-[^5]: Gupta & Kumar, 2017. Worldwide incidence, mortality and time trends for cancer of the oesophagus. European Journal of Cancer Prevention.
+Sample -> Kurz-ID oder Label der Probe (oft abgeleitet von GDC_Aliquot). Für einfache Identifikation.
