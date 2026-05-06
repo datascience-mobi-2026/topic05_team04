@@ -45,6 +45,7 @@ Sample -> Kurz-ID oder Label der Probe (oft abgeleitet von GDC_Aliquot). Für ei
 ```{r}
 install.packages("DT")
 library(DT)
+
 datatable(cnv_data[1:5, 1:6])
 ```
 
