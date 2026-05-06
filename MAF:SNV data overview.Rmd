@@ -14,7 +14,8 @@ dim(maf_data)
 
 
 ```{r}
-head(maf_data)
+library(DT)
+datatable(maf_data [1:6, 1:10])
 ```
 
 #Zeilen: benannt nach Zahlen => jede Zeile repräsentiert ein Mutationsevent in EINEM sample => ein Patient kann mehrere Zeilen besitzen
@@ -53,9 +54,15 @@ colnames(maf_data)
 ```
 
 #Wie viele Patienten haben wir eigentlich? 185
+#Wie viele NA's pro Column gibt es?
 #Wie viele Mutationen pro Patient gibt es?
+
 ```{r}
 length(unique(maf_data$Tumor_Sample_Barcode))
-getSampleSummary(maf_data)
+NANumber_columns <- apply(maf_data, 2, function(x) sum(is.na(x)))
+NANumber_columns
+library(maftools)
+esca_maf <- read.maf(maf = maf_data)
+getSampleSummary(esca_maf)
 ```
 
