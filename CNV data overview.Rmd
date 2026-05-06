@@ -40,3 +40,11 @@ Aussage/ Interpretation:
 	•	Neutral: -0.2 bis +0.2
 
 Sample -> Kurz-ID oder Label der Probe (oft abgeleitet von GDC_Aliquot). Für einfache Identifikation.
+
+
+```{r}
+install.packages("DT")
+library(DT)
+datatable(cnv_data[1:5, 1:6])
+```
+
