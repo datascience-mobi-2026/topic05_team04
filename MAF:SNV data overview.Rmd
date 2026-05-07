@@ -55,8 +55,15 @@ colnames(maf_data)
 
 #Wie viele Patienten haben wir eigentlich? 185
 #Wie viele NA's pro Column gibt es?
-#Wie viele Mutationen pro Patient gibt es?
-
+FLAGS: Frequently mutated Genes in Healthy individuals => not cancer drivers, long genes, highly expressed, prone to sequencing artifacts
+TTN 
+MUC16
+SYNE1
+FLG
+HMCN1
+#Wie viele Mutationen pro Patient gibt es im Durchschnitt? ~120 Mutationen
+#Wie viele Mutationen hat der Patient mit den meisten Patienten? 1512
+#Median der Mutationen pro Patient? 88
 ```{r}
 length(unique(maf_data$Tumor_Sample_Barcode))
 NANumber_columns <- apply(maf_data, 2, function(x) sum(is.na(x)))
@@ -64,5 +71,20 @@ NANumber_columns
 library(maftools)
 esca_maf <- read.maf(maf = maf_data)
 getSampleSummary(esca_maf)
+mean(getSampleSummary(esca_maf)$total)
+sd(getSampleSummary(esca_maf)$total)
+max(getSampleSummary(esca_maf)$total)
+median(getSampleSummary(esca_maf)$total)
+colSums(getSampleSummary(esca_maf)[, -1])
+hist(getSampleSummary(esca_maf)$total, main = "distribution of mutations per patient", col="lightblue", xlab="number of mutations per patient", ylab="number of patients", breaks= 30, xlim=c(0,1600), ylim=c(0,180))
+abline(v = mean(getSampleSummary(esca_maf)$total), col = "red", lwd = 2, lty = 1)
+abline(v = mean(getSampleSummary(esca_maf)$total) + sd(getSampleSummary(esca_maf)$total), col = "darkred", lwd = 2, lty = 2)
+abline(v = mean(getSampleSummary(esca_maf)$total) - sd(getSampleSummary(esca_maf)$total), col = "darkred", lwd = 2, lty = 2)
+legend("topright",
++        legend = c(paste("Mean =", round(mean(getSampleSummary(esca_maf)$total), 1)),
++                   paste("Mean ± 1 SD (", round(sd(getSampleSummary(esca_maf)$total), 1), ")")),
++        col = c("red", "darkred"),
++        lty = c(1, 2),
++        lwd = 2)
 ```
 
