@@ -178,3 +178,34 @@ ggplot(df, aes(x = days_to_death)) +
   ) +
   theme_minimal()
 ```
+
+
+```{r}
+hist(log2(tpm_matrix[,1] + 1),
+     breaks = 50,
+     main = "TPM Distribution (log2)",
+     xlab = "log2(TPM + 1)")
+     col = "lightblue"
+```
+
+
+```{r}
+tumor_cols <- grepl("-01", colnames(tpm_matrix))
+tpm_tumor <- tpm_matrix[, tumor_cols]
+
+keep <- rowSums(tpm_tumor > 1) >= 10
+tpm_filtered <- tpm_tumor[keep, ]
+
+tpm_log <- log2(tpm_filtered + 1)
+
+gene_vars <- apply(tpm_log, 1, var)
+top_genes <- order(gene_vars, decreasing = TRUE)[1:1000]
+tpm_top <- tpm_log[top_genes, ]
+
+pca_quick <- prcomp(t(tpm_log[top_genes,]), 
+                    scale. = TRUE, center = TRUE)
+plot(pca_quick$x[,1], pca_quick$x[,2],
+     xlab = "PC1", ylab = "PC2",
+     main = "PCA Preview - TCGA-ESCA Expression",
+     pch = 16, col = "#4A90D9")
+```
