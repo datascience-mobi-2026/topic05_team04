@@ -83,6 +83,10 @@ rownames(tpm_matrix)[1:10]
 colnames(tpm_matrix)[1:10]
 ```
 
+```{r}
+sum(is.na(tpm_matrix))
+```
+
 Maximum value:
 ```{r}
 max(tpm_matrix)
@@ -142,4 +146,35 @@ Tumor vs. normal samples:
 colData(data_se)$tissue_type
 sum(colData(data_se)$tissue_type == "Tumor")
 sum(colData(data_se)$tissue_type == "Normal")
+```
+
+```{r}
+colData(data_se)$race
+sum(colData(data_se)$race == "white")
+sum(colData(data_se)$race == "asian")
+```
+
+```{r}
+sum(is.na(colData(data_se)$days_to_death))
+sum(colData(data_se)$vital_status == "Alive")
+sum(colData(data_se)$vital_status == "Dead")
+colData(data_se)$days_to_death
+```
+
+```{r}
+library(ggplot2)
+
+days_death <- colData(data_se)$days_to_death
+days_death_clean <- days_death[!is.na(days_death)]
+
+df <- data.frame(days_to_death = days_death_clean)
+
+ggplot(df, aes(x = days_to_death)) +
+  geom_histogram(binwidth = 100, fill = "lightblue", color = "white") +
+  labs(
+    title = "Distribution of Days to Death in TCGA-ESCA",
+    x = "Days to Death",
+    y = "Number of Patients"
+  ) +
+  theme_minimal()
 ```
