@@ -87,4 +87,15 @@ legend("topright",
 +        lty = c(1, 2),
 +        lwd = 2)
 ```
+```{r}
+relevant_mutations <- c("Missense_Mutation", "Nonsense_Mutation", "Frame_Shift_Del", "Frame_Shift_Ins", "Splice_Site", "In_Frame_Del", "In_Frame_Ins", "Nonstop_Mutation", "Translation_Start_Site")
+
+maf_filtered <- maf_data[maf_data$Variant_Classification %in% relevant_mutations & is.na(maf_data$GDC_FILTER), ]
+
+nrow(maf_filtered)
+
+table(maf_filtered$Variant_Classification)
+
+table(maf_filtered$GDC_FILTER)
+```
 
