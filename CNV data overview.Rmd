@@ -49,3 +49,23 @@ library(DT)
 datatable(cnv_data[1:5, 1:6])
 ```
 
+```{r}
+library(TCGAbiolinks)
+library(dplyr)
+library(ggplot2)
+
+cnv_df <- as.data.frame(cnv_data)
+
+ggplot(cnv_df, aes(x = Segment_Mean)) +
+  geom_histogram(bins = 100, fill = "lightblue", color = "white", linewidth = 0.2) +
+  xlim(-4, 4) +
+  labs(
+    title = "Distribution of CNV Segment Means – TCGA-ESCA",
+    x = "Segment Mean (log2 ratio)",
+    y = "Count"
+  ) +
+  theme_minimal()
+```
+
+
+
