@@ -16,6 +16,7 @@ dim(maf_data)
 ```{r}
 library(DT)
 datatable(maf_data [1:6, 1:10])
+head(maf_data)
 ```
 
 #Zeilen: benannt nach Zahlen => jede Zeile repräsentiert ein Mutationsevent in EINEM sample => ein Patient kann mehrere Zeilen besitzen
