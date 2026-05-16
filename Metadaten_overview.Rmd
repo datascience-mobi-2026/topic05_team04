@@ -81,8 +81,106 @@ barplot(table(sample_metadata$ajcc_pathologic_stage),
         las = 2,
         ylim = c(0, 40))
 ```
-Calrification: wahrschinlich zum Zeitpunkt nach der Biopsie 
+Clarification: wahrschinlich zum Zeitpunkt nach der Biopsie 
 
+#Probenübersicht 
+```{r}
+table(sample_metadata$sample_type)
+sample_metadata$subtype <- ifelse(
+  grepl("Squamous", sample_metadata$primary_diagnosis, ignore.case = TRUE), "ESCC",
+  ifelse(grepl("Adenocarcinoma|Mucinous", sample_metadata$primary_diagnosis,
+               ignore.case = TRUE), "EAC", "Other")
+)
+tumor_meta <- sample_metadata[sample_metadata$sample_type == "Primary Tumor", ]
+subtype_table <- as.data.frame(table(tumor_meta$subtype))
+colnames(subtype_table) <- c("Subtyp", "Anzahl")
+subtype_table$Prozent <- round(subtype_table$Anzahl / sum(subtype_table$Anzahl) * 100, 1)
+kable(subtype_table)
+```
+Der Datensatz enthält primäre Tumorproben (TP), Normalgewebe (NT) und vereinzelte metastatische Proben (TM). Die zwei histologischen Hauptsubtypen ESCC und EAC werden im weiteren Verlauf getrennt analysiert.
 
+# Probenübersicht
+```{r}
+sample_metadata$subtype <- ifelse(
+  grepl("Squamous", sample_metadata$primary_diagnosis, ignore.case = TRUE), "ESCC",
+  ifelse(grepl("Adenocarcinoma|Mucinous", sample_metadata$primary_diagnosis,
+               ignore.case = TRUE), "EAC", "Other")
+)
+tumor_meta <- sample_metadata[sample_metadata$sample_type == "Primary Tumor", ]
+table(sample_metadata$sample_type)
+cat("Einzigartige Patienten:", length(unique(sample_metadata$patient)), "\n")
+subtype_table <- as.data.frame(table(tumor_meta$subtype))
+colnames(subtype_table) <- c("Subtyp", "Anzahl")
+subtype_table$Prozent <- round(subtype_table$Anzahl / sum(subtype_table$Anzahl) * 100, 1)
+kable(subtype_table)
+```
+184 primäre Tumorproben, 13 Normalgewebe, 1 metastatische Probe. Zwei Hauptsubtypen: ESCC und EAC.
 
+# Geschlecht nach Subtyp
+```{r}
+barplot(table(tumor_meta$gender, tumor_meta$subtype),
+        beside = TRUE,
+        legend = TRUE,
+        main = "Geschlechterverteilung nach Subtyp",
+        xlab = "Subtyp",
+        ylab = "Anzahl Patienten",
+        col = c("lightblue", "salmon"),
+        args.legend = list(x = "topright"))
+```
+EAC ist noch stärker männlich dominiert als ESCC.
+
+# Alter nach Subtyp
+```{r}
+boxplot(age_at_index ~ subtype,
+        data = tumor_meta,
+        main = "Altersverteilung nach Subtyp",
+        xlab = "Subtyp",
+        ylab = "Alter (Jahre)",
+        col = c("salmon", "lightblue", "lightgreen"))
+```
+
+# Stadium nach Subtyp
+```{r}
+library(ggplot2)
+stage_clean <- tumor_meta[!is.na(tumor_meta$ajcc_pathologic_stage) &
+                           tumor_meta$ajcc_pathologic_stage != "Not Reported", ]
+ggplot(stage_clean, aes(x = ajcc_pathologic_stage, fill = subtype)) +
+  geom_bar(position = "dodge") +
+  labs(title = "Tumorstadium nach Subtyp",
+       x = "Stadium",
+       y = "Anzahl",
+       fill = "Subtyp") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  scale_fill_manual(values = c("EAC" = "salmon", "ESCC" = "lightblue", "Other" = "lightgreen"))
+```
+ESCC und EAC zeigen unterschiedliche Stadienverteilungen.
+
+# Tumorgrad
+```{r}
+grade_table <- as.data.frame(table(sample_metadata$tumor_grade))
+colnames(grade_table) <- c("Grad", "Anzahl")
+grade_table$Prozent <- round(grade_table$Anzahl / sum(grade_table$Anzahl) * 100, 1)
+kable(grade_table)
+```
+G3 ist am häufigsten, deutet auf aggressive Tumorbiologie hin.
+
+# Fehlende Daten
+```{r}
+missing_summary <- sort(colSums(is.na(sample_metadata)), decreasing = TRUE)
+missing_df <- as.data.frame(missing_summary[missing_summary > 0])
+colnames(missing_df) <- "Fehlende Werte"
+missing_df$Prozent <- round(missing_df$`Fehlende Werte` / nrow(sample_metadata) * 100, 1)
+kable(head(missing_df, 20))
+```
+Muss bei späteren statistischen Analysen berücksichtigt werden.
+
+# Zusammenfassung
+```{r}
+cat("Gesamtproben:          ", nrow(sample_metadata), "\n")
+cat("Einzigartige Patienten:", length(unique(sample_metadata$patient)), "\n")
+cat("Primäre Tumoren:       ", sum(sample_metadata$sample_type == "Primary Tumor", na.rm = TRUE), "\n")
+cat("Normalgewebe:          ", sum(sample_metadata$sample_type == "Solid Tissue Normal", na.rm = TRUE), "\n")
+print(table(tumor_meta$subtype))
+```
 
