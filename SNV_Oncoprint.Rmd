@@ -4,15 +4,25 @@ output: html_document
 date: "2026-05-17"
 ---
 
+Read MAF data file and save it under maf_data. Representation of the first few rows/columns of the dataframe as a brief overview.
 ```{r}
 library(maftools)
 maf_data <- readRDS("maf_data.rds")
-dim(maf_data)
-```
-
-
-```{r}
 library(DT)
 datatable(maf_data [1:6, 1:10])
 head(maf_data)
+```
+
+
+Not all mutations all relevant for the Oncoplot. While some mutations are protein altering and therefore change important molecular pathways, some dont have an impact on the expression product (e.g. silent mutations). These mutations are irrelevant for us and are therefore excluded from the dataframe (stored in variable called "maf_filtered"). Furthermore, the GDC_FILTER (genomic data commons) was analyzed to look at mutations which have a chance of not being reliable, like e.g. alignment artifacts. 7 panels of normals and 268 non exonic mutations were excluded by including only the ones the had NA (was considered as a PASS) => further analysis needed
+```{r}
+relevant_mutations <- c("Missense_Mutation", "Nonsense_Mutation", "Frame_Shift_Del", "Frame_Shift_Ins", "Splice_Site", "In_Frame_Del", "In_Frame_Ins", "Nonstop_Mutation", "Translation_Start_Site")
+
+maf_filtered <- maf_data[maf_data$Variant_Classification %in% relevant_mutations & is.na(maf_data$GDC_FILTER), ]
+
+nrow(maf_filtered)
+
+table(maf_filtered$Variant_Classification)
+
+table(maf_filtered$GDC_FILTER)
 ```
