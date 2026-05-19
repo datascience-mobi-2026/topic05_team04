@@ -26,3 +26,31 @@ table(maf_filtered$Variant_Classification)
 
 table(maf_filtered$GDC_FILTER)
 ```
+
+In an Oncoprint theres only one mutation per gene per patient represented while in the MAF data frame a patient can have multiple mutations in one gene. Therefore we have to decide which mutation is more important. Severity was assesed by how much the protein function is impaired according to the IMPACT column: 
+impact_order <- c("HIGH" = 1, "MODERATE" = 2, "LOW" = 3, "MODIFIER" = 4)
+
+These severity scores were added to the data frame as a new column and then the data frame was sorted by patient (so Tumor Sample Barcode), gene (so Hugo Symbol) and then severity score. Now we only want the mutation with the lowest score (so highest severity) in the data frame. Then the filtered MAF data frame is merged with the Oncoprint_Pairs to only keep the rows which are present in BOTH of those. There were still some rows with the same patient and gene combo because they probably have the same severity score, therefore the "duplicated" rows were removed.
+
+```{r}
+impact_order <- c("HIGH" = 1, "MODERATE" = 2, "LOW" = 3, "MODIFIER" = 4)
+maf_filtered$impact_score <- impact_order[maf_filtered$IMPACT]
+
+maf_filtered <- maf_filtered[order(maf_filtered$Tumor_Sample_Barcode, maf_filtered$Hugo_Symbol, maf_filtered$impact_score), ]
+
+Oncoprint_Pairs <- aggregate(impact_score ~ Tumor_Sample_Barcode + Hugo_Symbol, data = maf_filtered, FUN = min)
+
+maf_filtered <- merge(maf_filtered, Oncoprint_Pairs, by = c("Tumor_Sample_Barcode", "Hugo_Symbol", "impact_score"))
+
+maf_filtered <- maf_filtered[!duplicated(maf_filtered[, c("Tumor_Sample_Barcode", "Hugo_Symbol")]), ]
+
+maf_filtered
+```
+In an Oncoprint we try to depict mostly/only relevant genes for the cancer, so the recurrently mutated ones. Therefore some of the rows have to be excluded because the Oncoplot would be unmanageable. Which have the highest mutation frequency??? As expected, TP53 has the highest mutation frequency followed by TTN and MUC16. These two are actually not driver genes in ESCA! Due to the fact that they are very long genes, the probability of mutation is higher!
+```{r}
+mutation_frequency <- sort(table(maf_filtered$Hugo_Symbol), decreasing = TRUE)
+mutation_frequency
+top20_mutationfrequency <- c("TP53", "CSMD3", "SYNE1", "FLG", "DNAH5", "LRP1B", "PCLO", "HMCN1", "RYR2", "KMT2D", "CSMD1", "FAT3", "ZNF804B", "PCDH15", "SACS", "NFE2L2", "RYR3", "SPTA1", "UNC13C", "COL11A1" )
+
+```
+
