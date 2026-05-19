@@ -49,3 +49,518 @@ library(DT)
 datatable(cnv_data[1:5, 1:6])
 ```
 
+```{r}
+# Struktur anschauen
+str(cnv_data)
+colnames(cnv_data)
+head(cnv_data, 3)
+```
+
+1. Schritt: Wie viele Tumor vs gesunde Proben haben wir?
+```{r}
+library(dplyr)
+library(ggplot2)
+
+# 1. Tumor/Normal aus Sample-ID extrahieren
+cnv_data <- cnv_data %>%
+  mutate(
+    sample_type = case_when(
+      grepl("-10[A-Z]-", Sample) ~ "Normal",
+      grepl("-01[A-Z]-", Sample) ~ "Tumor",
+      TRUE ~ "Other"
+    ),
+    segment_length = End - Start
+  )
+
+# Check: wie viele Tumor vs Normal?
+table(cnv_data$sample_type)
+```
+```{r}
+# Was steckt hinter "Other"?
+cnv_data %>%
+  filter(sample_type == "Other") %>%
+  pull(Sample) %>%
+  unique() %>%
+  head(20)
+```
+```{r}
+# Code korrigieren: 11A ebenfalls als Normal klassifizieren
+cnv_data <- cnv_data %>%
+  mutate(
+    sample_type = case_when(
+      grepl("-10[A-Z]-", Sample) ~ "Normal",
+      grepl("-11[A-Z]-", Sample) ~ "Normal",  # neu hinzugefügt
+      grepl("-01[A-Z]-", Sample) ~ "Tumor",
+      grepl("-02[A-Z]-", Sample) ~ "Tumor_recurrent",
+      TRUE ~ "Other"
+    ),
+    segment_length = End - Start
+  )
+
+# Nochmal checken – Other sollte jetzt 0 oder sehr klein sein
+table(cnv_data$sample_type)
+```
+
+```{r}
+cnv_data <- cnv_data %>%
+  mutate(
+    sample_type = case_when(
+      grepl("-01[A-Z]-", Sample) ~ "Tumor",
+      grepl("-02[A-Z]-", Sample) ~ "Tumor_recurrent",
+      grepl("-06[A-Z]-", Sample) ~ "Metastasis",
+      grepl("-10[A-Z]-", Sample) ~ "Normal_blood",
+      grepl("-11[A-Z]-", Sample) ~ "Normal_tissue",
+      TRUE ~ "Other"
+    ),
+    segment_length = End - Start
+  )
+
+# Kontrolle
+cnv_data %>%
+  select(Sample, sample_type) %>%
+  distinct() %>%
+  count(sample_type)
+```
+```{r}
+# Schritt 1: Komplett neu zuweisen und explizit speichern
+cnv_data <- cnv_data %>%
+  mutate(
+    sample_type = case_when(
+      grepl("-01[A-Z]-", Sample) ~ "Tumor",
+      grepl("-02[A-Z]-", Sample) ~ "Tumor_recurrent",
+      grepl("-06[A-Z]-", Sample) ~ "Metastasis",
+      grepl("-10[A-Z]-", Sample) ~ "Normal_blood",
+      grepl("-11[A-Z]-", Sample) ~ "Normal_tissue",
+      TRUE ~ "Other"
+    ),
+    segment_length = End - Start
+  )
+
+# Schritt 2: Direkt checken ob die Spalte wirklich da ist
+table(cnv_data$sample_type)
+```
+```{r}
+# Komplett neu laden und direkt richtig machen
+rm(cnv_data)  # alte Version löschen
+cnv_data <- readRDS("cnv_data.rds")
+
+# Sofort checken wie die Sample-IDs wirklich aussehen
+head(cnv_data$Sample, 10)
+```
+```{r}
+# Direkter Test auf dieser einen ID
+test_id <- "TCGA-LN-A7HZ-10A-01D-A350-01"
+grepl("-10[A-Z]-", test_id)  # sollte TRUE sein
+grepl("-01[A-Z]-", test_id)  # sollte FALSE sein - ABER...
+```
+```{r}
+cnv_data <- cnv_data %>%
+  mutate(
+    # Extrahiert NUR den 4. Teil der ID (z.B. "10A", "01A", "11A")
+    sample_code = stringr::str_split_fixed(Sample, "-", 7)[, 4],
+    sample_type = case_when(
+      sample_code %in% c("01A", "01B") ~ "Tumor",
+      sample_code == "02A"             ~ "Tumor_recurrent",
+      sample_code == "06A"             ~ "Metastasis",
+      sample_code %in% c("10A", "10B") ~ "Normal_blood",
+      sample_code == "11A"             ~ "Normal_tissue",
+      TRUE ~ "Other"
+    ),
+    segment_length = End - Start
+  )
+
+# Kontrolle
+table(cnv_data$sample_type)
+```
+
+ 2. Schritt: Instabilitäts-Summary pro Sample
+```{r}
+instability_summary <- cnv_data %>%
+  group_by(Sample, sample_type) %>%
+  summarise(
+    n_segments              = n(),
+    n_gains                 = sum(Segment_Mean > 0.2),
+    n_losses                = sum(Segment_Mean < -0.2),
+    mean_abs_deviation      = mean(abs(Segment_Mean)),
+    fraction_genome_altered = sum(segment_length[abs(Segment_Mean) > 0.2]) / 3e9,
+    .groups = "drop"
+  )
+
+# Kontrolle
+instability_summary %>%
+  count(sample_type)
+```
+```{r}
+# Instabilitäts-Barplot nur Tumorproben
+instability_summary %>%
+  filter(sample_type == "Tumor") %>%
+  ggplot(aes(x = reorder(Sample, fraction_genome_altered),
+             y = fraction_genome_altered)) +
+  geom_col(fill = "firebrick", alpha = 0.8) +
+  coord_flip() +
+  theme_minimal(base_size = 8) +
+  labs(title = "Genomische Instabilität – nur Tumorproben",
+       x = "Sample", y = "Fraction Genome Altered")
+```
+
+Kontrolle mit normalem Gewebe:
+```{r}
+# Heatmap
+cnv_heatmap <- cnv_data %>%
+  group_by(Sample, sample_type, Chromosome) %>%
+  summarise(mean_segment = mean(Segment_Mean), .groups = "drop")
+
+cnv_heatmap %>%
+  filter(sample_type == "Tumor") %>%
+  ggplot(aes(x = factor(Chromosome, levels = c(as.character(1:22), "X", "Y")),
+             y = Sample,
+             fill = mean_segment)) +
+  geom_tile() +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red",
+                       midpoint = 0, name = "log2 Ratio") +
+  theme_minimal(base_size = 7) +
+  theme(axis.text.y = element_text(size = 5)) +
+  labs(title = "CNV Heatmap – Tumorproben",
+       x = "Chromosom", y = "Sample")
+```
+```{r}
+# Heatmap nur für Normalproben (blood + tissue)
+cnv_heatmap %>%
+  filter(sample_type %in% c("Normal_blood", "Normal_tissue")) %>%
+  ggplot(aes(x = factor(Chromosome, levels = c(as.character(1:22), "X", "Y")),
+             y = Sample,
+             fill = mean_segment)) +
+  geom_tile() +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red",
+                       midpoint = 0, limits = c(-2, 2),  # gleiche Skala wie Tumor!
+                       name = "log2 Ratio") +
+  facet_wrap(~sample_type, scales = "free_y", ncol = 1) +  # blood und tissue getrennt
+  theme_minimal(base_size = 7) +
+  theme(axis.text.y = element_text(size = 5)) +
+  labs(title = "CNV Heatmap – Normalproben",
+       x = "Chromosom", y = "Sample")
+```
+das sieht nicht richtig aus das trotzdem alles bunt ist deswegen num_probes anschauen:
+```{r}
+# Verteilung von Num_Probes anschauen
+summary(cnv_data$Num_Probes)
+
+quantile(cnv_data$Num_Probes, probs = c(0.01, 0.05, 0.10, 0.25))
+
+# Wie viele Segmente hätten wir bei verschiedenen Schwellenwerten?
+data.frame(
+  threshold = c(5, 10, 20, 50, 100),
+  n_removed = sapply(c(5, 10, 20, 50, 100), 
+                     function(x) sum(cnv_data$Num_Probes < x)),
+  pct_removed = sapply(c(5, 10, 20, 50, 100), 
+                       function(x) round(sum(cnv_data$Num_Probes < x) / nrow(cnv_data) * 100, 2))
+)
+```
+Bei Threshold 10 verlieren wir 11.15% der Segmente – das ist ein vernünftiger Kompromiss. Aber lass uns das datengetrieben entscheiden statt zu raten:
+```{r}
+library(ggplot2)
+
+# Segment_Mean Varianz in Abhängigkeit von Num_Probes visualisieren
+cnv_data %>%
+  mutate(probe_bin = cut(Num_Probes, 
+                         breaks = c(0, 5, 10, 20, 50, 100, 500, Inf),
+                         labels = c("<5", "5-10", "10-20", "20-50", 
+                                    "50-100", "100-500", ">500"))) %>%
+  group_by(probe_bin) %>%
+  summarise(
+    sd_segment_mean = sd(Segment_Mean),
+    mean_abs        = mean(abs(Segment_Mean)),
+    n               = n()
+  ) %>%
+  ggplot(aes(x = probe_bin, y = sd_segment_mean)) +
+  geom_col(fill = "steelblue") +
+  geom_hline(yintercept = 0.3, linetype = "dashed", color = "red") +
+  labs(title = "Rauschen vs. Num_Probes",
+       subtitle = "Rote Linie = stabiler Bereich",
+       x = "Num Probes Gruppe", y = "SD von Segment_Mean")
+```
+```{r}
+# Filtern
+cnv_filtered <- cnv_data %>%
+  filter(Num_Probes >= 20)
+
+# Wie viel bleibt übrig?
+nrow(cnv_filtered) / nrow(cnv_data) * 100  # sollte ~86% sein
+
+# Nochmal mean_abs Vergleich nach dem Filter
+cnv_filtered %>%
+  group_by(sample_type) %>%
+  summarise(
+    mean_abs = mean(abs(Segment_Mean)),
+    max_abs  = max(abs(Segment_Mean))
+  )
+```
+Oke jetzt hab ich die num_probes mit <20 aussortiert weil das rauschen zu groß war, nochmal neuuuuu:
+```{r}
+# instability_summary neu berechnen mit gefilterten Daten
+instability_summary <- cnv_filtered %>%
+  group_by(Sample, sample_type) %>%
+  summarise(
+    n_segments              = n(),
+    n_gains                 = sum(Segment_Mean > 0.2),
+    n_losses                = sum(Segment_Mean < -0.2),
+    mean_abs_deviation      = mean(abs(Segment_Mean)),
+    fraction_genome_altered = sum(segment_length[abs(Segment_Mean) > 0.2]) / 3e9,
+    .groups = "drop"
+  )
+
+# Heatmap-Daten neu berechnen
+cnv_heatmap <- cnv_filtered %>%
+  group_by(Sample, sample_type, Chromosome) %>%
+  summarise(mean_segment = mean(Segment_Mean), .groups = "drop")
+```
+
+```{r}
+# ============================================
+# PLOT 1: Barplot Genomische Instabilität
+# ============================================
+instability_summary %>%
+  filter(sample_type == "Tumor") %>%
+  ggplot(aes(x = reorder(Sample, fraction_genome_altered),
+             y = fraction_genome_altered)) +
+  geom_col(fill = "firebrick", alpha = 0.8) +
+  coord_flip() +
+  theme_minimal(base_size = 8) +
+  labs(title = "Genomische Instabilität – nur Tumorproben",
+       x = "Sample", y = "Fraction Genome Altered")
+
+
+# ============================================
+# PLOT 2: Heatmap Tumorproben
+# ============================================
+cnv_heatmap %>%
+  filter(sample_type == "Tumor") %>%
+  ggplot(aes(x = factor(Chromosome, levels = c(as.character(1:22), "X", "Y")),
+             y = Sample,
+             fill = mean_segment)) +
+  geom_tile() +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red",
+                       midpoint = 0, limits = c(-2, 2),
+                       name = "log2 Ratio") +
+  theme_minimal(base_size = 7) +
+  theme(axis.text.y = element_text(size = 5)) +
+  labs(title = "CNV Heatmap – Tumorproben",
+       x = "Chromosom", y = "Sample")
+
+
+# ============================================
+# PLOT 3: Heatmap Normalproben
+# ============================================
+cnv_heatmap %>%
+  filter(sample_type %in% c("Normal_blood", "Normal_tissue")) %>%
+  ggplot(aes(x = factor(Chromosome, levels = c(as.character(1:22), "X", "Y")),
+             y = Sample,
+             fill = mean_segment)) +
+  geom_tile() +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red",
+                       midpoint = 0, limits = c(-2, 2),
+                       name = "log2 Ratio") +
+  facet_wrap(~sample_type, scales = "free_y", ncol = 1) +
+  theme_minimal(base_size = 7) +
+  theme(axis.text.y = element_text(size = 5)) +
+  labs(title = "CNV Heatmap – Normalproben",
+       x = "Chromosom", y = "Sample")
+
+
+# ============================================
+# PLOT 4: Gains vs Losses pro Sample
+# ============================================
+instability_summary %>%
+  filter(sample_type == "Tumor") %>%
+  tidyr::pivot_longer(cols = c(n_gains, n_losses),
+                      names_to = "type", values_to = "count") %>%
+  mutate(type = ifelse(type == "n_gains", "Gains", "Losses")) %>%
+  ggplot(aes(x = reorder(Sample, count), y = count, fill = type)) +
+  geom_col(position = "stack") +
+  coord_flip() +
+  scale_fill_manual(values = c("Gains" = "firebrick", "Losses" = "steelblue")) +
+  theme_minimal(base_size = 7) +
+  theme(axis.text.y = element_text(size = 4)) +
+  labs(title = "Gains vs. Losses pro Tumorsample",
+       x = "Sample", y = "Anzahl Segmente", fill = "Typ")
+
+
+# ============================================
+# PLOT 5: Chromothripsis Kandidaten
+# ============================================
+chromothripsis_candidates <- cnv_filtered %>%
+  filter(sample_type == "Tumor") %>%
+  group_by(Sample, Chromosome) %>%
+  summarise(
+    n_segments = n(),
+    n_switches = sum(abs(diff(Segment_Mean)) > 0.5),
+    .groups = "drop"
+  ) %>%
+  filter(n_segments > 15) %>%
+  arrange(desc(n_switches))
+
+# Top 20 Chromosom/Sample Kombinationen
+chromothripsis_candidates %>%
+  head(20) %>%
+  ggplot(aes(x = reorder(paste(Sample, Chromosome, sep = " Chr"), n_switches),
+             y = n_switches,
+             fill = Chromosome)) +
+  geom_col() +
+  coord_flip() +
+  theme_minimal(base_size = 8) +
+  labs(title = "Chromothripsis Kandidaten – Top 20",
+       subtitle = "Anzahl starker Segmentwechsel (>0.5) pro Chromosom",
+       x = "Sample + Chromosom", y = "Anzahl Wechsel")
+```
+Top 10 instabilste Tumoren als Tabelle:
+```{r}
+# Top 10 instabilste Tumoren als Tabelle
+instability_summary %>%
+  filter(sample_type == "Tumor") %>%
+  arrange(desc(fraction_genome_altered)) %>%
+  head(10) %>%
+  select(Sample, n_segments, n_gains, n_losses, fraction_genome_altered)
+```
+```{r}
+# Welches Normal_tissue Sample hat die höchste Instabilität?
+instability_summary %>%
+  filter(sample_type == "Normal_tissue") %>%
+  arrange(desc(fraction_genome_altered)) %>%
+  head(5)
+```
+```{r}
+# Zur Sicherheit: ist das wirklich kein falsch klassifiziertes Sample?
+cnv_data %>%
+  filter(grepl("TCGA-V5-A7RE", Sample)) %>%
+  select(Sample, sample_type) %>%
+  distinct()
+```
+
+3. Schritt: Frequenzy Plot
+
+```{r}
+library(dplyr)
+library(ggplot2)
+
+# Chromosom-Längen für x-Achse (hg38)
+chr_lengths <- data.frame(
+  Chromosome = c(as.character(1:22), "X"),
+  chr_length = c(248956422, 242193529, 198295559, 190214555,
+                 181538259, 170805979, 159345973, 145138636,
+                 138394717, 133797422, 135086622, 133275309,
+                 114364328, 107043718, 101991189, 90338345,
+                 83257441,  80373285,  58617616,  64444167,
+                 46709983,  50818468,  156040895)
+)
+
+# Kumulativer Offset pro Chromosom (für genomische x-Achse)
+chr_lengths <- chr_lengths %>%
+  mutate(offset = cumsum(lag(chr_length, default = 0)))
+
+# Nur Tumorproben, mit Offset
+tumor_cnv <- cnv_filtered %>%
+  filter(sample_type == "Tumor") %>%
+  left_join(chr_lengths, by = "Chromosome") %>%
+  mutate(
+    start_genome = Start + offset,
+    end_genome   = End + offset,
+    cnv_type     = case_when(
+      Segment_Mean >  0.2 ~ "Gain",
+      Segment_Mean < -0.2 ~ "Loss",
+      TRUE ~ "Neutral"
+    )
+  ) %>%
+  filter(cnv_type != "Neutral")
+
+# Anzahl Tumor-Samples für Prozentberechnung
+n_tumors <- cnv_filtered %>%
+  filter(sample_type == "Tumor") %>%
+  pull(Sample) %>%
+  n_distinct()
+
+# Frequenz berechnen: in wie vielen % der Tumoren ist jede Region verändert?
+# Dafür Genom in Bins aufteilen (1MB Fenster)
+bin_size <- 1e6
+
+freq_data <- tumor_cnv %>%
+  mutate(bin = floor(start_genome / bin_size) * bin_size) %>%
+  group_by(bin, cnv_type) %>%
+  summarise(
+    n_samples = n_distinct(Sample),
+    freq      = n_samples / n_tumors,
+    .groups   = "drop"
+  ) %>%
+  mutate(freq_plot = ifelse(cnv_type == "Loss", -freq, freq))
+
+# Chromosom-Mittelpunkte für x-Achsen-Labels
+chr_mids <- chr_lengths %>%
+  mutate(mid = offset + chr_length / 2)
+
+# Plot
+ggplot(freq_data, aes(x = bin, y = freq_plot, fill = cnv_type)) +
+  geom_col(width = bin_size, alpha = 0.8) +
+  scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue")) +
+  scale_x_continuous(
+    breaks = chr_mids$mid,
+    labels = chr_mids$Chromosome,
+    expand = c(0, 0)
+  ) +
+  scale_y_continuous(
+    labels = function(x) paste0(abs(round(x * 100)), "%"),
+    limits = c(-1, 1)
+  ) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 0.3) +
+  # Chromosomgrenzen als vertikale Linien
+  geom_vline(xintercept = chr_lengths$offset, 
+             color = "grey60", linewidth = 0.2, linetype = "dashed") +
+  theme_minimal(base_size = 10) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor   = element_blank()
+  ) +
+  labs(
+    title    = "Genomweiter CNV Frequency Plot – Tumorproben",
+    subtitle = paste0("n = ", n_tumors, " Tumoren | Gains oben (rot), Losses unten (blau)"),
+    x        = "Chromosom",
+    y        = "Frequenz der Veränderung",
+    fill     = "CNV Typ"
+  )
+```
+
+```{r}
+ggplot(freq_data, aes(x = bin)) +
+  # Gains oben
+  geom_area(data = freq_data %>% filter(cnv_type == "Gain"),
+            aes(y = freq_plot), fill = "firebrick", alpha = 0.9) +
+  # Losses unten
+  geom_area(data = freq_data %>% filter(cnv_type == "Loss"),
+            aes(y = freq_plot), fill = "steelblue", alpha = 0.9) +
+  # Nulllinie
+  geom_hline(yintercept = 0, color = "black", linewidth = 0.4) +
+  # Chromosomgrenzen
+  geom_vline(xintercept = chr_lengths$offset,
+             color = "grey40", linewidth = 0.3, linetype = "dashed") +
+  scale_x_continuous(
+    breaks = chr_mids$mid,
+    labels = chr_mids$Chromosome,
+    expand = c(0, 0)
+  ) +
+  scale_y_continuous(
+    labels = function(x) paste0(abs(round(x * 100)), "%"),
+    limits = c(-1, 1),
+    breaks = c(-1, -0.5, 0, 0.5, 1)
+  ) +
+  theme_minimal(base_size = 10) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor   = element_blank(),
+    axis.text.x        = element_text(size = 7)
+  ) +
+  labs(
+    title    = "Genomweiter CNV Frequency Plot – Tumorproben",
+    subtitle = paste0("n = ", n_tumors, " Tumoren | Gains (rot) / Losses (blau)"),
+    x        = "Chromosom",
+    y        = "Frequenz"
+  )
+```
+
