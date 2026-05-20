@@ -3,4 +3,122 @@ title: "PCA"
 output: html_document
 ---
 
-Cleaning and filtering data for PCA:
+Only include protein coding genes:
+```{r}
+gene_type <- rowData(data_se)$gene_type
+tpm_coding <- tpm_matrix[gene_type == "protein_coding", ]
+```
+
+Filter out mitochondrial genes:
+```{r}
+tpm_coding_nomt <- tpm_coding[!startsWith(gene_name[gene_type == "protein_coding"], "MT-"), ]
+```
+
+Log2-Transformation of expression values:
+```{r}
+tpm_log <- log2(tpm_coding_nomt + 1)
+```
+
+Sort by variance:
+```{r}
+genes_var <- apply(tpm_log, 1, var)
+genes_var_sorted <- sort(genes_var, decreasing = TRUE)
+```
+
+Extract 1000 most varied genes:
+```{r}
+top1000 <- names(genes_var_sorted[1:1000])
+tpm_top1000 <- tpm_log[top1000, ]
+```
+
+Perform PCA:
+```{r}
+pca_result <- prcomp(t(tpm_top1000), center = TRUE, scale. = FALSE)
+gene_names <- rowData(data_se)$gene_name
+names(gene_names) <- rowData(data_se)$gene_id
+rownames(pca_result$rotation) <- gene_names[rownames(pca_result$rotation)]
+summary(pca_result)
+```
+
+Visualize PCR:
+
+```{r}
+library(ggplot2)
+
+pca_df <- as.data.frame(pca_result$x[, 1:2])
+variance <- summary(pca_result)$importance[2, 1:2] * 100
+
+ggplot(pca_df, aes(x = PC1, y = PC2)) +
+  geom_point(color = "lightblue") +
+  labs(
+    title = "PCA – TCGA-ESCA Expression Data",
+    x = paste0("PC1 (", round(variance[1], 1), "%)"),
+    y = paste0("PC2 (", round(variance[2], 1), "%)")
+  ) +
+  theme_minimal()
+```
+
+Distinguish EAC from ESCC:
+```{r}
+pca_df$subtype <- colData(data_se)[, "paper_Histological Type"]
+
+ggplot(pca_df, aes(x = PC1, y = PC2, color = subtype)) +
+  geom_point() +
+  labs(
+    title = "PCA – TCGA-ESCA Expression Data",
+    x = paste0("PC1 (", round(variance[1], 1), "%)"),
+    y = paste0("PC2 (", round(variance[2], 1), "%)")
+  ) +
+  theme_minimal()
+```
+
+Distinguish gender:
+```{r}
+pca_df$gender <- colData(data_se)[, "gender"]
+
+ggplot(pca_df, aes(x = PC1, y = PC2, color = gender)) +
+  geom_point() +
+  labs(
+    title = "PCA – TCGA-ESCA Expression Data",
+    x = paste0("PC1 (", round(variance[1], 1), "%)"),
+    y = paste0("PC2 (", round(variance[2], 1), "%)")
+  ) +
+  theme_minimal()
+```
+
+Visualize plot with PC2 and PC3:
+```{r}
+
+pca_df_twothree <- as.data.frame(pca_result$x[, 2:3])
+variance <- summary(pca_result)$importance[2, 2:3] * 100
+pca_df_twothree$subtype <- colData(data_se)[, "paper_Histological Type"]
+ggplot(pca_df_twothree, aes(x = PC2, y = PC3, color = subtype)) +
+  geom_point() +
+  labs(
+    title = "PCA – TCGA-ESCA Expression Data",
+    x = paste0("PC2 (", round(variance[1], 1), "%)"),
+    y = paste0("PC3 (", round(variance[2], 1), "%)")
+  ) +
+  theme_minimal()
+```
+
+
+Identify loadings for PCs with highest variance:
+```{r}
+loadings_pc1 <- pca_result$rotation[, "PC1"]
+loadings_pc1_sorted_decr <- sort(loadings_pc1, decreasing = TRUE)
+loadings_pc1_sorted_incr <- sort(loadings_pc1, decreasing = FALSE)
+top20 <- loadings_pc1_sorted_decr[1:10]
+bottom20 <- loadings_pc1_sorted_incr[1:10]
+top_bottom <- c(top20, bottom20)
+
+df_loadings_pc1 <- data.frame(gene = names(top_bottom), loading = top_bottom)
+
+ggplot(df_loadings_pc1, aes(x = reorder(gene, loading), y = loading)) +
+  geom_bar(stat = "identity", fill = "lightblue") +
+  coord_flip() +
+  labs(title = "Top PC1 Loadings – TCGA-ESCA", x = "Gene", y = "Loading") +
+  theme_minimal()
+```
+
+
