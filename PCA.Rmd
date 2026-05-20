@@ -3,43 +3,35 @@ title: "PCA"
 output: html_document
 ---
 
-## Cleanup of TPM-Matrix:
-
-### Only include protein coding genes:
-
+Only include protein coding genes:
 ```{r}
 gene_type <- rowData(data_se)$gene_type
 tpm_coding <- tpm_matrix[gene_type == "protein_coding", ]
 ```
 
-### Filter out mitochondrial genes:
-
+Filter out mitochondrial genes:
 ```{r}
 tpm_coding_nomt <- tpm_coding[!startsWith(gene_name[gene_type == "protein_coding"], "MT-"), ]
 ```
 
-### Log2-Transformation of expression values:
-
+Log2-Transformation of expression values:
 ```{r}
 tpm_log <- log2(tpm_coding_nomt + 1)
 ```
 
-### Sort by variance:
-
+Sort by variance:
 ```{r}
 genes_var <- apply(tpm_log, 1, var)
 genes_var_sorted <- sort(genes_var, decreasing = TRUE)
 ```
 
-### Extract 1000 most varied genes:
-
+Extract 1000 most varied genes:
 ```{r}
 top1000 <- names(genes_var_sorted[1:1000])
 tpm_top1000 <- tpm_log[top1000, ]
 ```
 
-## Perform PCA:
-
+Perform PCA:
 ```{r}
 pca_result <- prcomp(t(tpm_top1000), center = TRUE, scale. = FALSE)
 gene_names <- rowData(data_se)$gene_name
@@ -48,8 +40,7 @@ rownames(pca_result$rotation) <- gene_names[rownames(pca_result$rotation)]
 summary(pca_result)
 ```
 
-## Visualize PCR:
-
+Visualize PCR:
 ```{r}
 library(ggplot2)
 
@@ -66,8 +57,7 @@ ggplot(pca_df, aes(x = PC1, y = PC2)) +
   theme_minimal()
 ```
 
-### Distinguish EAC from ESCC:
-
+Distinguish EAC from ESCC:
 ```{r}
 pca_df$subtype <- colData(data_se)[, "paper_Histological Type"]
 
@@ -81,8 +71,7 @@ ggplot(pca_df, aes(x = PC1, y = PC2, color = subtype)) +
   theme_minimal()
 ```
 
-### Distinguish gender:
-
+Distinguish gender:
 ```{r}
 pca_df$gender <- colData(data_se)[, "gender"]
 
@@ -96,8 +85,7 @@ ggplot(pca_df, aes(x = PC1, y = PC2, color = gender)) +
   theme_minimal()
 ```
 
-### Visualize plot with PC2 and PC3:
-
+Visualize plot with PC2 and PC3:
 ```{r}
 
 pca_df_twothree <- as.data.frame(pca_result$x[, 2:3])
@@ -113,8 +101,7 @@ ggplot(pca_df_twothree, aes(x = PC2, y = PC3, color = subtype)) +
   theme_minimal()
 ```
 
-### Identify loadings for PCs with highest variance:
-
+Identify loadings for PCs with highest variance:
 ```{r}
 loadings_pc1 <- pca_result$rotation[, "PC1"]
 loadings_pc1_sorted_decr <- sort(loadings_pc1, decreasing = TRUE)
@@ -132,4 +119,4 @@ ggplot(df_loadings_pc1, aes(x = reorder(gene, loading), y = loading)) +
   theme_minimal()
 ```
 
-### Results:
+Results:
