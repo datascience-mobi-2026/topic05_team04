@@ -19,28 +19,22 @@ Log2-Transformation of expression values:
 tpm_log <- log2(tpm_coding_nomt + 1)
 ```
 
-Sort by variance:
+Filter out non-tumour samples:
 ```{r}
-genes_var <- apply(tpm_log, 1, var)
-genes_var_sorted <- sort(genes_var, decreasing = TRUE)
+tpm_filtered <- tpm_log[ ,colData(data_se)$tissue_type == "Tumor"]
+dim(tpm_filtered)
 ```
 
-Extract 1000 most varied genes:
-```{r}
-top1000 <- names(genes_var_sorted[1:1000])
-tpm_top1000 <- tpm_log[top1000, ]
-```
 
 Perform PCA:
 ```{r}
-pca_result <- prcomp(t(tpm_top1000), center = TRUE, scale. = FALSE)
+pca_result <- prcomp(t(tpm_filtered), center = TRUE, scale. = FALSE)
 gene_names <- rowData(data_se)$gene_name
 names(gene_names) <- rowData(data_se)$gene_id
 rownames(pca_result$rotation) <- gene_names[rownames(pca_result$rotation)]
-summary(pca_result)
 ```
 
-Visualize PCR:
+Visualize PCA:
 ```{r}
 library(ggplot2)
 
@@ -59,7 +53,8 @@ ggplot(pca_df, aes(x = PC1, y = PC2)) +
 
 Distinguish EAC from ESCC:
 ```{r}
-pca_df$subtype <- colData(data_se)[, "paper_Histological Type"]
+metadata_tumor <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
+pca_df$subtype <- metadata_tumor[, "paper_Histological Type"]
 
 ggplot(pca_df, aes(x = PC1, y = PC2, color = subtype)) +
   geom_point() +
@@ -71,9 +66,38 @@ ggplot(pca_df, aes(x = PC1, y = PC2, color = subtype)) +
   theme_minimal()
 ```
 
+k-means clustering:
+
+Elbow Method for determining optimal k:
+```{r}
+wss <- sapply(1:6, function(k) {
+  kmeans(pca_result$x[, 1:2], centers = k, nstart = 25)$tot.withinss
+})
+plot(1:6, wss, type = "b", pch = 19,
+     xlab = "Number of Clusters (k)",
+     ylab = "Total WSS",
+     main = "Elbow Method",
+     col = "lightblue")
+```
+--> optimal number: k = 2
+
+Visualizing clusters:
+```{r}
+set.seed(42)
+kmeans_result <- kmeans(pca_result$x[, 1:2], centers = 2, nstart = 25)
+pca_df$cluster <- as.factor(kmeans_result$cluster)
+ggplot(pca_df, aes(x = PC1, y = PC2, color = cluster)) +
+  geom_point() +
+  scale_color_manual(values = c("1" = "#00BFC4",  
+                                "2" = "#F8766D")) +
+  theme_minimal() +
+  labs(title = "PCA with k-means Clustering (k=2)")
+```
+
+
 Distinguish gender:
 ```{r}
-pca_df$gender <- colData(data_se)[, "gender"]
+pca_df$gender <- metadata_tumor[, "gender"]
 
 ggplot(pca_df, aes(x = PC1, y = PC2, color = gender)) +
   geom_point() +
@@ -90,7 +114,7 @@ Visualize plot with PC2 and PC3:
 
 pca_df_twothree <- as.data.frame(pca_result$x[, 2:3])
 variance <- summary(pca_result)$importance[2, 2:3] * 100
-pca_df_twothree$subtype <- colData(data_se)[, "paper_Histological Type"]
+pca_df_twothree$subtype <- metadata_tumor[, "paper_Histological Type"]
 ggplot(pca_df_twothree, aes(x = PC2, y = PC3, color = subtype)) +
   geom_point() +
   labs(
@@ -100,6 +124,9 @@ ggplot(pca_df_twothree, aes(x = PC2, y = PC3, color = subtype)) +
   ) +
   theme_minimal()
 ```
+
+
+
 
 Identify loadings for PCs with highest variance:
 ```{r}
@@ -119,4 +146,143 @@ ggplot(df_loadings_pc1, aes(x = reorder(gene, loading), y = loading)) +
   theme_minimal()
 ```
 
-Results:
+```{r}
+loadings_pc2 <- pca_result$rotation[, "PC2"]
+loadings_pc2_sorted_decr <- sort(loadings_pc2, decreasing = TRUE)
+loadings_pc2_sorted_incr <- sort(loadings_pc2, decreasing = FALSE)
+top20_pc2 <- loadings_pc2_sorted_decr[1:10]
+bottom20_pc2 <- loadings_pc2_sorted_incr[1:10]
+top_bottom_pc2 <- c(top20_pc2, bottom20_pc2)
+
+df_loadings_pc2 <- data.frame(gene = names(top_bottom_pc2), loading = top_bottom_pc2)
+
+ggplot(df_loadings_pc2, aes(x = reorder(gene, loading), y = loading)) +
+  geom_bar(stat = "identity", fill = "lightblue") +
+  coord_flip() +
+  labs(title = "Top PC1 Loadings – TCGA-ESCA", x = "Gene", y = "Loading") +
+  theme_minimal()
+```
+
+
+Perform PCA on EAC only:
+```{r}
+ac_samples <- metadata_tumor$barcode[metadata_tumor$'paper_Histological Type' == "AC"]
+tpm_filtered_ac <- tpm_filtered[, colnames(tpm_filtered) %in% ac_samples]
+dim(tpm_filtered_ac)
+pca_result_ac <- prcomp(t(tpm_filtered_ac), center = TRUE, scale. = FALSE)
+gene_names <- rowData(data_se)$gene_name
+names(gene_names) <- rowData(data_se)$gene_id
+rownames(pca_result_ac$rotation) <- gene_names[rownames(pca_result_ac$rotation)]
+
+pca_df_ac <- as.data.frame(pca_result_ac$x[, 1:2])
+variance <- summary(pca_result_ac)$importance[2, 1:2] * 100
+
+ggplot(pca_df_ac, aes(x = PC1, y = PC2)) +
+  geom_point(color = "lightblue") +
+  labs(
+    title = "PCA – EAC Expression Data",
+    x = paste0("PC1 (", round(variance[1], 1), "%)"),
+    y = paste0("PC2 (", round(variance[2], 1), "%)")
+  ) +
+  theme_minimal()
+```
+
+Loadings of EAC-PC1:
+```{r}
+loadings_pc1_ac <- pca_result_ac$rotation[, "PC1"]
+loadings_pc1_ac_sorted_decr <- sort(loadings_pc1_ac, decreasing = TRUE)
+loadings_pc1_ac_sorted_incr <- sort(loadings_pc1_ac, decreasing = FALSE)
+top20_ac <- loadings_pc1_ac_sorted_decr[1:10]
+bottom20_ac <- loadings_pc1_ac_sorted_incr[1:10]
+top_bottom_ac <- c(top20_ac, bottom20_ac)
+
+df_loadings_pc1_ac <- data.frame(gene = names(top_bottom_ac), loading = top_bottom_ac)
+
+ggplot(df_loadings_pc1_ac, aes(x = reorder(gene, loading), y = loading)) +
+  geom_bar(stat = "identity", fill = "lightblue") +
+  coord_flip() +
+  labs(title = "Top PC1 Loadings – EAC", x = "Gene", y = "Loading") +
+  theme_minimal()
+```
+
+Perform PCA on ESCC only:
+```{r}
+escc_samples <- metadata_tumor$barcode[metadata_tumor$'paper_Histological Type' == "ESCC"]
+tpm_filtered_escc <- tpm_filtered[, colnames(tpm_filtered) %in% escc_samples]
+dim(tpm_filtered_escc)
+pca_result_escc <- prcomp(t(tpm_filtered_escc), center = TRUE, scale. = FALSE)
+gene_names <- rowData(data_se)$gene_name
+names(gene_names) <- rowData(data_se)$gene_id
+rownames(pca_result_escc$rotation) <- gene_names[rownames(pca_result_escc$rotation)]
+
+pca_df_escc <- as.data.frame(pca_result_escc$x[, 1:2])
+variance <- summary(pca_result_escc)$importance[2, 1:2] * 100
+
+ggplot(pca_df_escc, aes(x = PC1, y = PC2)) +
+  geom_point(color = "lightblue") +
+  labs(
+    title = "PCA – ESCC Expression Data",
+    x = paste0("PC1 (", round(variance[1], 1), "%)"),
+    y = paste0("PC2 (", round(variance[2], 1), "%)")
+  ) +
+  theme_minimal()
+```
+
+Loadings of ESCC-PC1:
+```{r}
+loadings_pc1_escc <- pca_result_escc$rotation[, "PC1"]
+loadings_pc1_escc_sorted_decr <- sort(loadings_pc1_escc, decreasing = TRUE)
+loadings_pc1_escc_sorted_incr <- sort(loadings_pc1_escc, decreasing = FALSE)
+top20_escc <- loadings_pc1_escc_sorted_decr[1:10]
+bottom20_escc <- loadings_pc1_escc_sorted_incr[1:10]
+top_bottom_escc <- c(top20_escc, bottom20_escc)
+
+df_loadings_pc1_escc <- data.frame(gene = names(top_bottom_escc), loading = top_bottom_escc)
+
+ggplot(df_loadings_pc1_escc, aes(x = reorder(gene, loading), y = loading)) +
+  geom_bar(stat = "identity", fill = "lightblue") +
+  coord_flip() +
+  labs(title = "Top PC1 Loadings – ESCC", x = "Gene", y = "Loading") +
+  theme_minimal()
+```
+
+Silhouette-Method for whole PCA, EAC-PCA, and ESCC-PCA:
+```{r}
+library(cluster)
+sil_all <- sapply(2:6, function(k) {
+  km <- kmeans(pca_result$x[, 1:2], centers = k, nstart = 25)
+  sil <- silhouette(km$cluster, dist(pca_result$x[, 1:2]))
+  mean(sil[, 3])
+})
+sil_ac <- sapply(2:6, function(k) {
+  km_ac <- kmeans(pca_result_ac$x[, 1:2], centers = k, nstart = 25)
+  sil <- silhouette(km_ac$cluster, dist(pca_result_ac$x[, 1:2]))
+  mean(sil[, 3])
+})
+sil_escc <- sapply(2:6, function(k) {
+  km_escc <- kmeans(pca_result_escc$x[, 1:2], centers = k, nstart = 25)
+  sil <- silhouette(km_escc$cluster, dist(pca_result_escc$x[, 1:2]))
+  mean(sil[, 3])
+})
+
+sil_df <- data.frame(
+  k      = rep(2:6, 3),
+  score  = c(sil_all, sil_ac, sil_escc),
+  group  = rep(c("Tumor", "ESCC only", "EAC only"), each = 5)
+)
+
+ggplot(sil_df, aes(x = k, y = score, color = group)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  scale_color_manual(values = c("Tumor" = "#8B5CF6",
+                                "ESCC only"   = "#00BFC4",
+                                "EAC only"    = "#F8766D")) +
+  labs(
+    title = "Silhouette Scores: Tumor vs. ESCC vs. EAC",
+    x     = "Number of Clusters (k)",
+    y     = "Average Silhouette Score",
+    color = "Dataset"
+  ) +
+  theme_minimal()
+```
+
