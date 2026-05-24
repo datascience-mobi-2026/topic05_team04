@@ -46,11 +46,39 @@ maf_filtered <- maf_filtered[!duplicated(maf_filtered[, c("Tumor_Sample_Barcode"
 
 maf_filtered
 ```
-In an Oncoprint we try to depict mostly/only relevant genes for the cancer, so the recurrently mutated ones. Therefore some of the rows have to be excluded because the Oncoplot would be unmanageable. Which have the highest mutation frequency??? As expected, TP53 has the highest mutation frequency followed by TTN and MUC16. These two are actually not driver genes in ESCA! Due to the fact that they are very long genes, the probability of mutation is higher!
+In an Oncoprint we try to depict mostly/only relevant genes for the cancer, so the recurrently mutated ones. Therefore some of the rows have to be excluded because the Oncoplot would be unmanageable. Which have the highest mutation frequency??? As expected, TP53 has the highest mutation frequency followed by TTN and MUC16. These two are actually not driver genes in ESCA! Due to the fact that they are very long genes, the probability of mutation is higher! Other FLAG genes were excluded and relevant ones were stored in top20_mutationfrequency.
 ```{r}
 mutation_frequency <- sort(table(maf_filtered$Hugo_Symbol), decreasing = TRUE)
 mutation_frequency
-top20_mutationfrequency <- c("TP53", "CSMD3", "SYNE1", "FLG", "DNAH5", "LRP1B", "PCLO", "HMCN1", "RYR2", "KMT2D", "CSMD1", "FAT3", "ZNF804B", "PCDH15", "SACS", "NFE2L2", "RYR3", "SPTA1", "UNC13C", "COL11A1" )
+top20_mutationfrequency <- c("TP53", "NFE2L2", "PIK3CA", "ARID1A", "NOTCH1", "CDKN2A", "SMAD4", "KMT2D", "ERBB2", "SMARCA4", "NOTCH3", "FAT3", "FAT4", "EP300", "CDH11", "KMT2C", "ERBB4", "ASXL3", "PRKDC", "SPTA1")
+maf_filtered <- maf_filtered[maf_filtered$Hugo_Symbol %in% top20_mutationfrequency, ]
+maf_filtered
+```
+
+The oncoprint depicts one row per gene, one column per patient. At the moment, the maf_filtered represents multiple rows per patient, multiple rows per gene. A transformation is needed. For every unique combination of gene and patient the mutation type is found and then put in a corresponding cell of a matrix. If a mutation does not exist for a specific combo, the cell is filled with "none". The dimensions of 
+
+```{r}
+oncoprint_genes <- unique(maf_filtered$Hugo_Symbol)
+oncoprint_patients <- unique(maf_filtered$Tumor_Sample_Barcode)
+
+oncoprint_matrix <- tapply(maf_filtered$Variant_Classification, list(maf_filtered$Hugo_Symbol, maf_filtered$Tumor_Sample_Barcode), FUN = function(x) x[1])
+
+oncoprint_matrix[is.na(oncoprint_matrix)] <- "None"
+dim(oncoprint_matrix)
+oncoprint_matrix
+```
+
+An important feature of an oncoprint is that patients are sorted by tumor mutation burden and genes are sorted by mutation frequency. 
+```{r}
+tmb_oncoprint <- colSums(oncoprint_matrix != "None")
+tmb_oncoprint_sorted <- sort(tmb_oncoprint, decreasing=TRUE)
+tmb_oncoprint_sorted
+
+mf_oncoprint <- rowSums(oncoprint_matrix != "None")
+mf_oncoprint_sorted <- sort(mf_oncoprint, decreasing=TRUE)
+mf_oncoprint_sorted
+
+library(ggplot2)
 
 ```
 
