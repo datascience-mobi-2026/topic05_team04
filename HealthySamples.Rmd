@@ -3,3 +3,125 @@ title: "HealthySamples"
 output: html_document
 ---
 
+First, define subgroups based on healthy/tumor-sample and cancer subtype:
+```{r}
+healthy_samples <- grep("-11A", colnames(tpm_matrix))
+eac_samples <- which(colData(data_se)$'paper_Histological Type' == "AC")
+escc_samples <- which(colData(data_se)$'paper_Histological Type' == "ESCC")
+healthy_patient_ids <- substr(colnames(tpm_matrix)[healthy_samples], 1, 12)
+tumor_samples_matched <- which(substr(colnames(tpm_matrix), 1, 12) %in% healthy_patient_ids & grepl("-01", colnames(tpm_matrix)))
+eac_samples_matched <- intersect(eac_samples, tumor_samples_matched)
+escc_samples_matched <- intersect(escc_samples, tumor_samples_matched)
+healthy_eac <- which(substr(colnames(tpm_matrix), 1, 12) %in% substr(colnames(tpm_matrix)[eac_samples], 1, 12) & grepl("-11A", colnames(tpm_matrix)))
+healthy_escc <- which(substr(colnames(tpm_matrix), 1, 12) %in% substr(colnames(tpm_matrix)[escc_samples], 1, 12) & grepl("-11A", colnames(tpm_matrix)))
+```
+
+Note: healthy_escc only has two values, while healthy_eac has ten
+```{r}
+length(eac_samples_matched)
+length(escc_samples_matched)
+```
+
+Repeat filtering without removing tumor samples:
+```{r}
+gene_type <- rowData(data_se)$gene_type
+tpm_coding <- tpm_matrix[gene_type == "protein_coding", ]
+tpm_log <- log2(tpm_coding_nomt + 1)
+```
+
+Perform PCA:
+```{r}
+pca_result_total <- prcomp(t(tpm_log), center = TRUE, scale. = FALSE)
+gene_names <- rowData(data_se)$gene_name
+names(gene_names) <- rowData(data_se)$gene_id
+rownames(pca_result_total$rotation) <- gene_names[rownames(pca_result_total$rotation)]
+```
+
+Visualize PCA:
+```{r}
+library(ggplot2)
+pca_df_total$sample <- colData(data_se)$sample_type
+ggplot(pca_df_total, aes(x = PC1, y = PC2, color = sample)) +
+  geom_point() +
+  labs(
+    title = "PCA – TCGA-ESCA Expression Data",
+    x = paste0("PC1 (", round(variance[1], 1), "%)"),
+    y = paste0("PC2 (", round(variance[2], 1), "%)")
+  ) +
+  theme_minimal()
+```
+
+Only for EAC:
+```{r}
+eac_with_healthy <- c(eac_samples, healthy_eac)
+tpm_filtered_ac_total <- tpm_log[, eac_with_healthy]
+dim(tpm_filtered_ac_total)
+pca_result_ac_total <- prcomp(t(tpm_filtered_ac_total), center = TRUE, scale. = FALSE)
+gene_names <- rowData(data_se)$gene_name
+names(gene_names) <- rowData(data_se)$gene_id
+rownames(pca_result_ac_total$rotation) <- gene_names[rownames(pca_result_ac_total$rotation)]
+
+pca_df_ac_total <- as.data.frame(pca_result_ac_total$x[, 1:2])
+variance <- summary(pca_result_ac_total)$importance[2, 1:2] * 100
+pca_df_ac_total$sample <- colData(data_se)$sample_type[eac_with_healthy]
+
+ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = sample)) +
+  geom_point() +
+  labs(
+    title = "PCA – EAC Expression Data",
+    x = paste0("PC1 (", round(variance[1], 1), "%)"),
+    y = paste0("PC2 (", round(variance[2], 1), "%)")
+  ) +
+  theme_minimal()
+```
+
+PC1 separates healthy from tumor samples --> identify laodings:
+```{r}
+loadings_pc1_ac_total <- pca_result_ac_total$rotation[, "PC1"]
+loadings_pc1_ac_total_sorted_decr <- sort(loadings_pc1_ac_total, decreasing = TRUE)
+loadings_pc1_ac_total_sorted_incr <- sort(loadings_pc1_ac_total, decreasing = FALSE)
+top20_ac_total <- loadings_pc1_ac_total_sorted_decr[1:10]
+bottom20_ac_total <- loadings_pc1_ac_total_sorted_incr[1:10]
+top_bottom_ac_total <- c(top20_ac_total, bottom20_ac_total)
+
+df_loadings_pc1_ac_total <- data.frame(gene = names(top_bottom_ac_total), loading = top_bottom_ac_total)
+
+ggplot(df_loadings_pc1_ac_total, aes(x = reorder(gene, loading), y = loading)) +
+  geom_bar(stat = "identity", fill = "lightblue") +
+  coord_flip() +
+  labs(title = "Top PC1 Loadings – EAC", x = "Gene", y = "Loading") +
+  theme_minimal()
+```
+
+
+Wilcoxon_Test:
+```{r}
+tpm_tumor_matched  <- tpm_matrix[, tumor_samples_matched]
+tpm_healthy <- tpm_matrix[, healthy_samples]
+tumor_ids  <- substr(colnames(tpm_tumor_matched), 1, 12)
+healthy_ids <- substr(colnames(tpm_healthy), 1, 12)
+tpm_healthy <- tpm_healthy[, match(tumor_ids, healthy_ids)]
+
+tpm_tumor_log  <- log2(tpm_tumor_matched + 1)
+tpm_healthy_log <- log2(tpm_healthy + 1)
+
+p_values_wilcox <- apply(tpm_matrix, 1, function(gene) {
+  tumor_vals  <- log2(gene[tumor_samples_matched] + 1)
+  healthy_vals <- log2(gene[healthy_samples] + 1)
+  wilcox.test(tumor_vals, healthy_vals, paired = TRUE)$p.value
+})
+```
+
+Visualize results from Wilcoxon-Test
+```{r}
+results_wilcox <- data.frame(
+  gene_name = rowData(data_se)$gene_name,
+  p_value   = p_values_wilcox
+)
+min(results_wilcox$p_value)
+results_wilcox[which.min(results_wilcox$p_value), ]
+# results_wilcox_sorted <- results_wilcox[order(results_wilcox$p_value), ]
+# head(results_wilcox_sorted)
+```
+
+
