@@ -78,7 +78,37 @@ mf_oncoprint <- rowSums(oncoprint_matrix != "None")
 mf_oncoprint_sorted <- sort(mf_oncoprint, decreasing=TRUE)
 mf_oncoprint_sorted
 
+oncoprint_matrix <- oncoprint_matrix[names(mf_oncoprint_sorted), names(tmb_oncoprint_sorted)]
+
+oncoprint_matrix
+dim(oncoprint_matrix)
+```
+
+
+```{r}
 library(ggplot2)
+oncoprint_long <- as.data.frame(as.table(oncoprint_matrix))
+colnames(oncoprint_long) <- c("Gene", "Patient", "Mutation_Type")
+head(oncoprint_long)
+nrow(oncoprint_long)
+
+oncoprint_long$Gene <- factor(oncoprint_long$Gene, levels = rev(names(mf_oncoprint_sorted)))
+
+oncoprint_long$Patient <- factor(oncoprint_long$Patient, levels = names(tmb_oncoprint_sorted))
+
+oncoprint_colors <- c(
+  "Missense_Mutation"  = "#E24B4A",
+  "Nonsense_Mutation"  = "#8B4DA8",
+  "Frame_Shift_Del"    = "#FF8C00",
+  "Frame_Shift_Ins"    = "#FFD700",
+  "Splice_Site"        = "#FF69B4",
+  "In_Frame_Del"       = "#2E8B57",
+  "In_Frame_Ins"       = "#90EE90",
+  "None"               = "#D3D3D3")
+
+freq_labels <- paste0(round(rev(mf_oncoprint_sorted) / 177 * 100, 1), "%")
+
+ggplot(oncoprint_long, aes(x = Patient, y = Gene, fill = Mutation_Type)) + geom_tile(color = "white", linewidth = 0.3) + scale_fill_manual(values = oncoprint_colors) + theme_minimal() + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid = element_blank()) + labs(title = "TCGA-ESCA SNV Oncoprint", x = "Patients (n=177)", y = "Gene", fill = "Mutation Type") + scale_y_discrete(sec.axis = dup_axis(name = NULL, labels = freq_labels))
 
 ```
 
