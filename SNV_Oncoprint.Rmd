@@ -112,3 +112,47 @@ ggplot(oncoprint_long, aes(x = Patient, y = Gene, fill = Mutation_Type)) + geom_
 
 ```
 
+After finishing the oncoplot, another interesting question is whether some genes mutate together or not. For this, multiple Fisher Exact Tests will be done. Due to the fact that we chose the Top 20 most mutated genes for the oncoplot there are 190 possible pairs that we can test. At this number the probability for false positives is relatively high (190 * 0,05 = 9,5). To solve this problem, Benjamin-Hochberg comes to play. The genes from the first "pair partner" are stored in gene1_vec while the ones from the second are stored in gene2_vec. The mutated_i and mutated_j contain TRUE/FALSE values per patient. There are 4 different cases that result from this: Gene i and j are both mutated in a patient (counts are summed up in "both"), gene i and j are both NOT mutated in a patient (counts are summed up in "neither") and the two cases where one gene is mutated while the other isn't (counts are summed up in "only_i" and "only_j"). The counts are used to form a contigency table which is the basis for Fisher Exact Test. In fisher_summary the results os all 190 gene pairings are summarized, including the p-value and the odds ratio. The column p_adjusted is added by using the Benjamin-Hochberg correction. As usual, a pairing was considered significant when the adjusted p-value was <0.05. If besides being significant the result had an OR of < 1 its interpreted as mutually exclusive while > 1 is interpreted as co-ocurring. Co-Occuring means the genes are more often mutated together in the same patients but they are probably important in different pathways. Mutually exclusive means that the genes are rarely mutated in the same patient. When one is mutated the other isn't which indicates that they are both probably part of the same pathway.
+
+```{r}
+genes <- rownames(oncoprint_matrix)
+
+gene1_vec <- c()
+gene2_vec <- c()
+pvalue_vec <- c()
+odds_vec <- c()
+
+for(i in 1:(length(genes)-1)) {
+    for(j in (i+1):length(genes)) {
+      mutated_i <- oncoprint_matrix[i, ] != "None"
+      mutated_j <- oncoprint_matrix[j, ] != "None"
+      both <- sum(mutated_i & mutated_j)
+      only_i <- sum(mutated_i & !mutated_j)
+      only_j <- sum(!mutated_i & mutated_j)
+      neither <- sum(!mutated_i & !mutated_j)
+      continency_table <- matrix(c(both, only_i, only_j, neither), nrow = 2)
+      
+      fisher_result <- fisher.test(continency_table)
+      
+      gene1_vec <- c(gene1_vec, genes[i])
+      gene2_vec <- c(gene2_vec, genes[j])
+      pvalue_vec <- c(pvalue_vec, fisher_result$p.value)
+      odds_vec <- c(odds_vec, fisher_result$estimate)
+    }
+}
+
+fisher_summary <- data.frame(gene1 = gene1_vec, gene2 = gene2_vec, p_value = pvalue_vec, odds_ratio = odds_vec)
+
+fisher_summary$p_adjusted <- p.adjust(fisher_summary$p_value, method = "BH")
+significant_fisher_results <- fisher_summary[fisher_summary$p_adjusted < 0.05, ]
+significant_fisher_results
+
+mutual_exclusive <- significant_fisher_results[significant_fisher_results$odds_ratio < 1, ]
+
+co_occurring <- significant_fisher_results[significant_fisher_results$odds_ratio > 1, ]
+
+head(fisher_summary)
+co_occurring
+mutual_exclusive
+```
+
