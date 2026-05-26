@@ -119,17 +119,18 @@ dim(tpm_filtered) # genes x patients
 ```{r}
 #PCA time babyyyy
 
-# PCA on top 1000 most variable genes
-# we don't use all 60k genes because most have near-zero variance and just add noise
+# PCA on top 10000 most variable genes
 gene_var <- apply(tpm_filtered, 1, var)
-top1000 <- names(sort(gene_var, decreasing = TRUE)[1:1000])
-tpm_top1000 <- tpm_filtered[top1000, ]
+top10000 <- names(sort(gene_var, decreasing = TRUE)[1:10000])
+tpm_top10000 <- tpm_filtered[top10000, ]
 
-# PCA needs patients as rows and genes as columns, so we transpose
-tpm_t <- t(tpm_top1000)
+# transpose so patients are rows
+tpm_t <- t(tpm_top10000)
+
+# run PCA
 pca_result <- prcomp(tpm_t, scale. = TRUE)
 
-# how much of the variation is captured by the first few PCs?
+# how much variance do the first 5 PCs explain?
 summary(pca_result)$importance[, 1:5]
 ```
 
@@ -154,7 +155,7 @@ table(pca_df$subtype)
 plot(pca_df$PC1, pca_df$PC2,
      col = ifelse(pca_df$TMB_group == "High", "red", "blue"),
      pch = 19, cex = 0.8,
-     xlab = "PC1 (11.7%)", ylab = "PC2 (7.9%)",
+     xlab = "PC1 (12.6%)", ylab = "PC2 (9.1%)",
      main = "PCA colored by TMB group")
 legend("topright", legend = c("High TMB", "Low TMB"), col = c("red", "blue"), pch = 19)
 ```
