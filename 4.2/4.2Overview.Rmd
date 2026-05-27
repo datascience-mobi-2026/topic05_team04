@@ -1,0 +1,122 @@
+---
+title: "4.2Overview"
+output: html_document
+---
+
+```{r}
+# first i need to split my TPM matrix into ESCC and EAC patients separately
+# i can do this by matching the barcodes to the subtype info i already have in pca_df
+
+escc_barcodes <- matched_tpm_cols[substr(matched_tpm_cols, 1, 12) %in% 
+                 pca_df$short_ID[pca_df$subtype == "ESCC"]]
+
+eac_barcodes <- matched_tpm_cols[substr(matched_tpm_cols, 1, 12) %in% 
+                pca_df$short_ID[pca_df$subtype == "EAC"]]
+
+tpm_escc <- tpm_filtered[, escc_barcodes]
+tpm_eac <- tpm_filtered[, eac_barcodes]
+
+# checking dimensions to make sure it worked
+dim(tpm_escc) # should be 60660 x 89
+dim(tpm_eac)  # should be 60660 x 54
+```
+
+```{r}
+# now i need to calculate the log2 fold change for each gene
+# this tells me how much more or less each gene is expressed in ESCC vs EAC
+# adding 1 to avoid taking log of zero
+
+mean_escc <- rowMeans(tpm_escc + 1)
+mean_eac <- rowMeans(tpm_eac + 1)
+
+log2fc <- log2(mean_escc / mean_eac)
+# positive = higher in ESCC, negative = higher in EAC
+summary(log2fc)
+```
+
+```{r}
+# now running a t-test for every single gene to see if the difference is significant
+# this takes a while because there are 60000 genes
+
+p_values <- apply(tpm_filtered, 1, function(gene_expr) {
+  escc_expr <- gene_expr[escc_barcodes]
+  eac_expr <- gene_expr[eac_barcodes]
+  t.test(escc_expr, eac_expr)$p.value
+})
+
+# with 60000 tests we need to correct for multiple testing otherwise we get too many false positives
+# using benjamini-hochberg correction
+p_adj <- p.adjust(p_values, method = "BH")
+summary(p_adj)
+```
+
+```{r}
+# how many genes are actually significantly different between ESCC and EAC?
+sum(p_adj < 0.05, na.rm = TRUE)
+```
+
+```{r}
+# putting log2fc and p-values together in one dataframe
+results <- data.frame(
+  gene = rownames(tpm_filtered),
+  log2fc = log2fc,
+  p_adj = p_adj
+)
+
+# removing genes where t-test couldnt run
+results <- results[!is.na(results$p_adj), ]
+
+# a gene is "significant" if it has adjusted p < 0.05 AND fold change > 2x (log2fc > 1)
+results$significant <- ifelse(results$p_adj < 0.05 & abs(results$log2fc) > 1, TRUE, FALSE)
+
+# how many significant genes total
+table(results$significant)
+```
+
+```{r}
+# converting ensembl IDs to actual gene names
+library(SummarizedExperiment)
+gene_info <- rowData(data_se)
+results$gene_name <- gene_info$gene_name[match(results$gene, gene_info$gene_id)]
+
+# top 10 most significant genes overall
+head(results[order(results$p_adj), c("gene_name", "log2fc", "p_adj")], 10)
+```
+
+```{r}
+# top 10 genes most highly expressed in EAC (most negative log2fc)
+head(results[order(results$log2fc), c("gene_name", "log2fc", "p_adj")], 10)
+```
+
+```{r}
+# top 10 genes most highly expressed in ESCC (most positive log2fc)
+head(results[order(-results$log2fc), c("gene_name", "log2fc", "p_adj")], 10)
+```
+
+```{r}
+pdf("volcano_plot.pdf", width = 12, height = 8)
+
+plot(results$log2fc, -log10(results$p_adj),
+     col = ifelse(results$significant, "red", "grey"),
+     pch = 19, cex = 0.3,
+     xlab = "log2 fold change (ESCC vs EAC)",
+     ylab = "-log10 adjusted p-value",
+     main = "Volcano plot: ESCC vs EAC")
+
+abline(h = -log10(0.05), col = "blue", lty = 2)
+abline(v = c(-1, 1), col = "blue", lty = 2)
+
+# top 10 most significant genes on ESCC side (positive fold change)
+top_escc <- head(results[results$significant & results$log2fc > 1, ][
+  order(results[results$significant & results$log2fc > 1, ]$p_adj), ], 10)
+
+# top 10 most significant genes on EAC side (negative fold change)
+top_eac <- head(results[results$significant & results$log2fc < -1, ][
+  order(results[results$significant & results$log2fc < -1, ]$p_adj), ], 10)
+
+text(top_escc$log2fc, -log10(top_escc$p_adj), labels = top_escc$gene_name, cex = 0.7, pos = 2)
+text(top_eac$log2fc, -log10(top_eac$p_adj), labels = top_eac$gene_name, cex = 0.7, pos = 4)
+
+dev.off()
+```
+
