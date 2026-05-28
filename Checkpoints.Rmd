@@ -1,0 +1,68 @@
+---
+title: "Checkpoints"
+output: html_document
+---
+
+Checkpoint-inhibitor genes:
+```{r}
+checkpoint_genes <- c("CD274","PDCD1", "CTLA4", "LAG3","HAVCR2","TIGIT","PDCD1LG2")
+
+checkpoint_gene_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name %in% checkpoint_genes]
+tpm_checkpoint <- tpm_matrix[checkpoint_gene_id, c(tumor_samples_matched, healthy_samples_sorted)]
+
+rownames(tpm_checkpoint) <- rowData(data_se)$gene_name[match(checkpoint_gene_id,rownames(rowData(data_se)))]
+
+checkpoint_df <- data.frame(
+  gene       = rep(rownames(tpm_checkpoint), ncol(tpm_checkpoint)),
+  expression = as.vector(log2(tpm_checkpoint + 1)),
+  group      = rep(c(rep("Tumor",   length(tumor_samples_matched)),
+                     rep("Healthy", length(healthy_samples_sorted))),
+                   each = nrow(tpm_checkpoint))
+)
+
+ggplot(checkpoint_df, aes(x = gene, y = expression, fill = group)) +
+  geom_boxplot(alpha = 0.8) +
+  scale_fill_manual(values = c("Tumor"   = "#E05A4E",
+                               "Healthy" = "#4A90D9")) +
+  labs(title = "Checkpoint Expression: Tumor vs. Healthy",
+       x = "", y = "log2(TPM + 1)") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+
+Visualize expression in healthy vs. tumor tissue for CTLA4:
+```{r}
+ctla4_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "CTLA4"]
+patient_ids <- substr(colnames(tpm_tumor_matched), 1, 12)
+
+ctla4_df <- data.frame(
+  patient    = rep(patient_ids, 2),
+  group      = c(rep("Tumor Tissue", length(tumor_samples_matched)),
+                 rep("Healthy Tissue", length(healthy_samples_sorted))),
+  expression = c(tpm_tumor_matched[ctla4_id, ], tpm_healthy[ctla4_id, ]) 
+)
+
+ggplot(ctla4_df, aes(x = patient, y = expression, fill = group)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = c("Tumor Tissue"   = "#E05A4E",
+                               "Healthy Tissue" = "#4A90D9")) +
+  labs(title = "CTLA4 Expression: Tumor vs. Healthy",
+       x = "Patient", y = "Expression Level") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+Signifikanz_Test:
+```{r}
+ctla4_expr_tumor   <- log2(tpm_tumor_matched[ctla4_id, ] + 1)
+ctla4_expr_healthy <- log2(tpm_healthy[ctla4_id, ] + 1)
+
+t.test(ctla4_expr_tumor, ctla4_expr_healthy, paired = TRUE)
+
+boxplot(list(Tumor = ctla4_expr_tumor, Healthy = ctla4_expr_healthy),
+        col = c("#E05A4E", "#4A90D9"),
+        main = "CTLA4 Expression: Tumor vs. Healthy",
+        ylab = "log2(TPM + 1)")
+```
+
