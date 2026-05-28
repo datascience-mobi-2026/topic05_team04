@@ -118,23 +118,35 @@ p_values_wilcox[genes_nonzero] <- apply(tpm_matrix[genes_nonzero, ], 1, function
 })
 ```
 
+Benjamini-Hochberg-Correction:
+```{r}
+p_adj_wilcox <- p.adjust(p_values_wilcox, method = "BH")
+```
+
 Visualize results from Wilcoxon-Test
 ```{r}
 results_wilcox <- data.frame(
   gene_name = rowData(data_se)$gene_name,
-  p_value   = p_values_wilcox
+  p_value   = p_values_wilcox,
+  p_adj     = p_adj_wilcox
 )
 results_wilcox$log_fold_change <- rowMeans(log2(tpm_matrix[, tumor_samples_matched] + 1)) - 
        rowMeans(log2(tpm_matrix[, healthy_samples_sorted] + 1))
 
-results_wilcox$score <- -log10(results_wilcox$p_value) * abs(results_wilcox$log_fold_change)
+results_wilcox$score <- -log10(results_wilcox$p_adj) * abs(results_wilcox$log_fold_change)
 top20_wilcox <- head(results_wilcox[order(results_wilcox$score, decreasing = TRUE), ], 20)
 
+top20_wilcox$direction <- ifelse(top20_wilcox$log_fold_change > 0, 
+                                  "Upregulated", "Downregulated")
+
 ggplot(top20_wilcox, aes(x = reorder(gene_name, -log10(p_value)), 
-                  y = -log10(p_value))) +
-  geom_bar(stat = "identity", fill = "lightblue", alpha = 0.8) +
+                  y = -log10(p_value),
+                  fill = direction)) +
+  geom_bar(stat = "identity", alpha = 0.8) +
   geom_hline(yintercept = -log10(0.05), 
              linetype = "dashed", color = "red") +
+  scale_fill_manual(values = c("Upregulated"   = "#E05A4E",
+                               "Downregulated" = "#4A90D9")) +
   coord_flip() +
   labs(
     title = "Top 20 Differentially Expressed Genes",
@@ -144,9 +156,7 @@ ggplot(top20_wilcox, aes(x = reorder(gene_name, -log10(p_value)),
   ) +
   theme_minimal()
 ```
-
-
-Volcano-Plot:
+Volcano Plot without BH-correction:
 ```{r}
 library(ggrepel)
 results_wilcox$significant <- results_wilcox$p_value < 0.05 & abs(results_wilcox$log_fold_change) > 1
@@ -155,8 +165,10 @@ results_wilcox$category <- "Not Significant"
 results_wilcox$category[results_wilcox$log_fold_change > 1 & results_wilcox$p_value < 0.05] <- "Upregulated"
 results_wilcox$category[results_wilcox$log_fold_change < -1 & results_wilcox$p_value < 0.05] <- "Downregulated"
 
-important_genes <- c("LIPF", "CXCL1", "PGA5")
+results_wilcox_sortedbyscore <- results_wilcox[order(results_wilcox$score, decreasing = TRUE), ]
+important_genes <- results_wilcox_sortedbyscore$gene_name[1:6]
 top_label <- results_wilcox[results_wilcox$gene_name %in% important_genes, ]
+
 
 ggplot(results_wilcox, aes(x = log_fold_change, y = -log10(p_value),
                             color = category)) +
@@ -183,10 +195,98 @@ ggplot(results_wilcox, aes(x = log_fold_change, y = -log10(p_value),
   theme_minimal()
 ```
 
+
+Volcano-Plot with BH-correction:
 ```{r}
-results_wilcox[order(results_wilcox$score, decreasing = TRUE), ]
+library(ggrepel)
+results_wilcox$significant <- results_wilcox$p_adj < 0.05 & abs(results_wilcox$log_fold_change) > 1
+
+results_wilcox$category <- "Not Significant"
+results_wilcox$category[results_wilcox$log_fold_change > 1 & results_wilcox$p_adj < 0.05] <- "Upregulated"
+results_wilcox$category[results_wilcox$log_fold_change < -1 & results_wilcox$p_adj < 0.05] <- "Downregulated"
+
+results_wilcox_sortedbyscore <- results_wilcox[order(results_wilcox$score, decreasing = TRUE), ]
+important_genes <- results_wilcox_sortedbyscore$gene_name[1:6]
+top_label <- results_wilcox[results_wilcox$gene_name %in% important_genes, ]
+
+ggplot(results_wilcox, aes(x = log_fold_change, y = -log10(p_adj),
+                            color = category)) +
+  geom_point(alpha = 0.5, size = 1) +
+  scale_color_manual(values = c("Not Significant" = "grey",
+                                "Upregulated"     = "#E05A4E",
+                                "Downregulated"   = "#4A90D9")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed", alpha = 0.5) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", alpha = 0.5) +
+  geom_label_repel(
+      data = top_label,
+      aes(label = gene_name),
+      size = 3, 
+      max.overlaps = 20,
+      point.padding = 3) +
+  scale_y_continuous(limits = c(0, 3.5))  +
+  scale_x_continuous(limits = c(-10, 10)) +
+  labs(
+    title   = "Tumor vs. Healthy: Differential Expression",
+    x       = "log2 Fold Change",
+    y       = "-log10(p-value)",
+    color   = "Expression"
+  ) +
+  theme_minimal()
 ```
 
+
+
+```{r}
+results_wilcox[order(results_wilcox$score, decreasing = TRUE), ]
+max(results_wilcox$p_value)
+```
+Checkpoint-inhibitor genes:
+```{r}
+checkpoint_genes <- c("CD274","PDCD1", "CTLA4", "LAG3","HAVCR2","TIGIT","PDCD1LG2")
+
+checkpoint_gene_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name %in% checkpoint_genes]
+tpm_checkpoint <- tpm_matrix[checkpoint_gene_id, c(tumor_samples_matched, healthy_samples_sorted)]
+
+rownames(tpm_checkpoint) <- rowData(data_se)$gene_name[match(checkpoint_gene_id,rownames(rowData(data_se)))]
+
+checkpoint_df <- data.frame(
+  gene       = rep(rownames(tpm_checkpoint), ncol(tpm_checkpoint)),
+  expression = as.vector(log2(tpm_checkpoint + 1)),
+  group      = rep(c(rep("Tumor",   length(tumor_samples_matched)),
+                     rep("Healthy", length(healthy_samples_sorted))),
+                   each = nrow(tpm_checkpoint))
+)
+
+ggplot(checkpoint_df, aes(x = gene, y = expression, fill = group)) +
+  geom_boxplot(alpha = 0.8) +
+  scale_fill_manual(values = c("Tumor"   = "#E05A4E",
+                               "Healthy" = "#4A90D9")) +
+  labs(title = "Checkpoint Expression: Tumor vs. Healthy",
+       x = "", y = "log2(TPM + 1)") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r}
+ctla4_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "CTLA4"]
+patient_ids <- substr(colnames(tpm_tumor_matched), 1, 12)
+
+ctla4_df <- data.frame(
+  patient    = rep(patient_ids, 2),
+  group      = c(rep("Tumor Tissue", length(tumor_samples_matched)),
+                 rep("Healthy Tissue", length(healthy_samples_sorted))),
+  expression = c(tpm_tumor_matched[ctla4_id, ], tpm_healthy[ctla4_id, ]) 
+)
+
+ggplot(ctla4_df, aes(x = patient, y = expression, fill = group)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = c("Tumor Tissue"   = "#E05A4E",
+                               "Healthy Tissue" = "#4A90D9")) +
+  labs(title = "CTLA4 Expression: Tumor vs. Healthy",
+       x = "Patient", y = "Expression Level") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
 
 
 
