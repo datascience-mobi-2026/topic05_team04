@@ -151,8 +151,7 @@ mutual_exclusive <- significant_fisher_results[significant_fisher_results$odds_r
 
 co_occurring <- significant_fisher_results[significant_fisher_results$odds_ratio > 1, ]
 
-head(fisher_summary)
-co_occurring
-mutual_exclusive
+nrow(significant_fisher_results)
+head(significant_fisher_results)
 ```
 
