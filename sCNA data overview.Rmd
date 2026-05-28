@@ -14,12 +14,12 @@ Thresholdedbygene:
 dim(gistic_thresholdedbygene)
 head(gistic_thresholdedbygene)
 ```
-
+kontinuierlichen, normalisierten GISTIC-Werte:
 ```{r}
 library(DT)
 datatable(gistic_allbygene[1:5, 1:6])
 ```
-
+vereinfachte Version mit diskreten Klassen:
 ```{r}
 library(DT)
 datatable(head(gistic_thresholdedbygene[, 1:5]))

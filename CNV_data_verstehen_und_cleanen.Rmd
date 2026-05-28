@@ -1,0 +1,329 @@
+---
+title: "CNV_data_verstehen_und_cleanen"
+output: html_document
+date: "2026-05-27"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(ggplot2)
+```
+
+---------------------
+1. Filtering of data
+---------------------
+
+STEP 1: Classify sample type
+
+Goal: Extract the sample type code from the TCGA Sample ID and assign each segment a label (Tumor, Normal_blood, Normal_tissue etc.) so we can later filter and compare groups.
+```{r}
+# strsplit splits each sample name at "-" into a vector of parts
+# sapply applies a function to each element of a list
+# function(x) x[4] always takes the 4th block e.g. "10A", "01A" (those are the tissue types)
+sample_codes <- sapply(strsplit(cnv_data$Sample, "-"), function(x) x[4])
+
+# ifelse assigns a sample type to each code
+cnv_data$sample_type <- ifelse(sample_codes %in% c("01A", "01B"),"Tumor",
+                        ifelse(sample_codes == "02A","Tumor_recurrent",
+                        ifelse(sample_codes == "06A","Metastasis",
+                        ifelse(sample_codes %in% c("10A", "10B"), "Normal_blood",
+                        ifelse(sample_codes == "11A","Normal_tissue","Other")))))
+
+# segment length = End minus Start, needed later for FGA (Fraction Genome Altered) calculation
+cnv_data$segment_length <- cnv_data$End - cnv_data$Start
+
+# check: how many segments per group?
+table(cnv_data$sample_type)
+```
+
+STEP 2: Filter low-quality segments
+
+Goal: How many probes per sample do we need to have significant data?
+Largest difference is between 100-500→>500 but than too much of the data would be excluded.
+Second largest difference is from  <5→5-10 but then the data would not be filtered enough.
+Segments with fewer than 20 probes were excluded based on a noise analysis showing the largest relative decrease in Segment_Mean standard deviation occurring at the 20-probe threshold (SD drop of 0.172), indicating substantially improved signal reliability above this cutoff:
+
+```{r}
+# calculate the drop between consecutive bins
+sd_values <- as.numeric(sd_per_bin)
+drops <- diff(sd_values)           # difference between each consecutive bin
+names(drops) <- c("<5→5-10", "5-10→10-20", "10-20→20-50", 
+                  "20-50→50-100", "50-100→100-500", "100-500→>500")
+
+# show the drops - biggest negative value = biggest improvement
+round(drops, 3)
+```
+
+
+Filtering of data and saving it under cnv_filtered for following analysis:
+```{r}
+# keep only rows where Num_Probes >= 20
+# square brackets filter rows: only TRUE rows are kept
+cnv_filtered <- cnv_data[cnv_data$Num_Probes >= 20, ]
+
+# check: what % of segments remain?
+cat(round(nrow(cnv_filtered) / nrow(cnv_data) * 100, 1), "% of segments retained\n")
+```
+
+STEP 3: Calculate instability summary
+
+Goal: Summarize all segments per patient into a single row of instability metrics (n_segments, n_gains, n_losses, FGA (fraction genome altered)) for downstream analysis and plotting.
+
+A Segment_Mean threshold of ±0,2 was used to classify significant gains or losses. Afterwards we calculate the Fraction genome altered of each patient (but only the samples with |Segment_Mean| > 0.2):
+
+```{r}
+# get one row per unique patient with their sample type
+patients <- unique(cnv_filtered[, c("Sample", "sample_type")])
+
+# create empty columns to fill in the loop
+patients$n_segments              <- NA
+patients$n_gains                 <- NA
+patients$n_losses                <- NA
+patients$fraction_genome_altered <- NA
+
+# loop through each patient one by one
+for (i in seq_len(nrow(patients))) {
+  
+  # get all segments belonging to this patient
+  rows <- cnv_filtered[cnv_filtered$Sample == patients$Sample[i], ]
+  
+  # total number of segments
+  patients$n_segments[i] <- nrow(rows)
+  
+  # number of gains: segments with Segment_Mean > 0.2
+  patients$n_gains[i] <- sum(rows$Segment_Mean > 0.2)
+  
+  # number of losses: segments with Segment_Mean < -0.2
+  patients$n_losses[i] <- sum(rows$Segment_Mean < -0.2)
+  
+  # fraction genome altered: sum of altered segment lengths / genome size
+  patients$fraction_genome_altered[i] <- sum(
+    rows$segment_length[abs(rows$Segment_Mean) > 0.2]
+  ) / 3e9
+}
+
+# rename to instability_summary
+instability_summary <- patients
+
+# check: how many samples per group?
+table(instability_summary$sample_type)
+```
+
+
+------------------------------------------
+2. PLOT 1: Genomic instability per patient
+------------------------------------------
+
+Goal: Visualize genomic instability per tumor patient as a stacked bar chart showing the proportion of gains and losses, sorted by total Fraction Genome Altered. The resulting patient ranking may serve as a basis for further survival analysis by stratifying patients into high and low instability groups.
+
+```{r}
+# keep only tumor samples
+tumor_instability <- instability_summary[instability_summary$sample_type == "Tumor", ]
+
+# sort descending by fraction_genome_altered
+tumor_instability <- tumor_instability[
+  order(tumor_instability$fraction_genome_altered, decreasing = TRUE), ]
+
+# set sample order as factor so ggplot respects the sort order
+tumor_instability$Sample <- factor(tumor_instability$Sample,
+                                   levels = tumor_instability$Sample)
+
+# calculate gains and losses as % of genome altered
+tumor_instability$gains_pct  <- (tumor_instability$n_gains /
+  (tumor_instability$n_gains + tumor_instability$n_losses)) *
+  tumor_instability$fraction_genome_altered * 100
+
+tumor_instability$losses_pct <- (tumor_instability$n_losses /
+  (tumor_instability$n_gains + tumor_instability$n_losses)) *
+  tumor_instability$fraction_genome_altered * 100
+
+# create long format using a for loop instead of rbind
+# two rows per patient: one for gains, one for losses
+tumor_long <- data.frame(Sample   = character(),
+                         cnv_type = character(),
+                         pct      = numeric())
+
+for (i in seq_len(nrow(tumor_instability))) {
+  # add gain row
+  tumor_long[nrow(tumor_long) + 1, ] <- list(
+    as.character(tumor_instability$Sample[i]), "Gain", tumor_instability$gains_pct[i]
+  )
+  # add loss row
+  tumor_long[nrow(tumor_long) + 1, ] <- list(
+    as.character(tumor_instability$Sample[i]), "Loss", tumor_instability$losses_pct[i]
+  )
+}
+
+# restore factor order for Sample
+tumor_long$Sample <- factor(tumor_long$Sample, levels = levels(tumor_instability$Sample))
+
+# plot
+ggplot(tumor_long, aes(x = Sample, y = pct, fill = cnv_type)) +
+  geom_col(position = "stack") +
+  scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue")) +
+  theme_minimal(base_size = 7) +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, size = 4)) +
+  labs(title    = "Genomic Instability per Patient",
+       subtitle = paste0("n = ", nrow(tumor_instability),
+                         " tumors | sorted descending by Fraction Genome Altered"),
+       x    = "Sample",
+       y    = "Fraction Genome Altered (%)",
+       fill = "CNV Type")
+```
+------------------------------------------
+3. PLOT 4: Genome-wide CNV Frequency Plot
+------------------------------------------
+Goal: Show for each genomic region (and also chromosome) what fraction of tumor patients has a gain (red, above 0) or loss (blue, below 0) at that position.
+```{r}
+# each chromosome has a known length in base pairs
+chr_lengths <- data.frame(Chromosome = c(as.character(1:22), "X"),
+  chr_length = c(248956422, 242193529, 198295559, 190214555,
+                 181538259, 170805979, 159345973, 145138636,
+                 138394717, 133797422, 135086622, 133275309,
+                 114364328, 107043718, 101991189, 90338345,
+                 83257441,  80373285,  58617616,  64444167,
+                 46709983,  50818468,  156040895))
+
+# offset = where each chromosome starts on the x-axis
+# cumsum adds up lengths cumulatively: chr1 starts at 0, chr2 at 248956422, etc.
+# c(0, ...) shifts by one so chr1 offset = 0
+chr_lengths$offset <- c(0, cumsum(chr_lengths$chr_length[-nrow(chr_lengths)]))
+
+# mid = middle of each chromosome for x-axis labels
+chr_lengths$mid <- chr_lengths$offset + chr_lengths$chr_length / 2
+
+# --- count total number of tumor patients ---
+tumor_segments <- cnv_filtered[cnv_filtered$sample_type == "Tumor", ]
+n_tumors <- length(unique(tumor_segments$Sample))
+
+# --- assign CNV type to each segment ---
+tumor_segments$cnv_type <- ifelse(tumor_segments$Segment_Mean >  0.2, "Gain",
+                           ifelse(tumor_segments$Segment_Mean < -0.2, "Loss", "Neutral"))
+
+# keep only gains and losses, remove neutral segments
+tumor_segments <- tumor_segments[tumor_segments$cnv_type != "Neutral", ]
+
+# --- add chromosome offset to each segment ---
+# match() finds the position of each Chromosome in chr_lengths
+tumor_segments$offset <- chr_lengths$offset[
+  match(tumor_segments$Chromosome, chr_lengths$Chromosome)
+]
+
+# --- assign each segment to a 1MB bin ---
+# floor() rounds down to nearest bin start
+bin_size <- 1e6
+tumor_segments$bin <- floor((tumor_segments$Start + tumor_segments$offset) / bin_size) * bin_size
+
+# --- calculate frequency per bin and CNV type ---
+# for each bin + cnv_type combination: how many unique patients have a segment there?
+bins <- unique(tumor_segments[, c("bin", "cnv_type")])
+
+bins$freq <- NA
+
+for (i in seq_len(nrow(bins))) {
+  # get all segments in this bin with this cnv_type
+  rows <- tumor_segments[tumor_segments$bin      == bins$bin[i] &
+                         tumor_segments$cnv_type == bins$cnv_type[i], ]
+  # fraction of patients = unique patients in this bin / total tumor patients
+  bins$freq[i] <- length(unique(rows$Sample)) / n_tumors
+}
+
+# losses plotted below zero, gains above zero
+bins$freq_plot <- ifelse(bins$cnv_type == "Loss", -bins$freq, bins$freq)
+
+# dynamic y-axis limit
+y_max <- max(abs(bins$freq_plot)) * 1.1
+
+# --- plot ---
+ggplot(bins, aes(x = bin, y = freq_plot, fill = cnv_type)) +
+  # one bar per bin
+  geom_col(width = bin_size * 0.9) +
+  # horizontal line at 0
+  geom_hline(yintercept = 0, color = "black", linewidth = 0.4) +
+  # vertical dashed lines at chromosome boundaries
+  geom_vline(xintercept = chr_lengths$offset,
+             color = "grey40", linewidth = 0.3, linetype = "dashed") +
+  scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue"),
+                    name = "CNV Type") +
+  # x-axis: chromosome names at midpoints
+  scale_x_continuous(breaks = chr_lengths$mid,
+                     labels = chr_lengths$Chromosome,
+                     expand = c(0, 0)) +
+  # y-axis: show absolute % values (no negative signs)
+  scale_y_continuous(labels = function(x) paste0(abs(round(x * 100)), "%"),
+                     limits = c(-y_max, y_max)) +
+  theme_minimal(base_size = 11) +
+  theme(panel.grid.major.x = element_blank(),
+        panel.grid.minor   = element_blank(),
+        axis.text.x        = element_text(size = 9)) +
+  labs(title    = "Genome-wide CNV Frequency Plot – Tumor samples",
+       subtitle = paste0("n = ", n_tumors, " tumors | Gains (red) / Losses (blue)"),
+       x = "Chromosome",
+       y = "Frequency")
+```
+
+------------------------------------------
+4. PLOT 5: Top 20 Chromothripsis Candidates
+------------------------------------------
+
+Goal: Identify chromosomes with an unusually high number of strong segment switches, which is a key indicator of chromothripsis.
+
+```{r}
+# keep only tumor segments
+tumor_segments <- cnv_filtered[cnv_filtered$sample_type == "Tumor", ]
+
+# get all unique sample + chromosome combinations
+sample_chr <- unique(tumor_segments[, c("Sample", "Chromosome")])
+
+# create empty columns to fill in the loop
+sample_chr$n_segments <- NA
+sample_chr$n_switches <- NA
+
+for (i in seq_len(nrow(sample_chr))) {
+  
+  # get all segments for this sample + chromosome combination
+  rows <- tumor_segments[tumor_segments$Sample     == sample_chr$Sample[i] &
+                         tumor_segments$Chromosome == sample_chr$Chromosome[i], ]
+  
+  # total number of segments on this chromosome
+  sample_chr$n_segments[i] <- nrow(rows)
+  
+  # sort by position so diff() compares neighboring segments
+  rows <- rows[order(rows$Start), ]
+  
+  # diff() calculates difference between consecutive Segment_Mean values
+  # abs() makes all values positive
+  # sum(... > 0.5) counts how many differences are larger than 0.5
+  sample_chr$n_switches[i] <- sum(abs(diff(rows$Segment_Mean)) > 0.5)
+}
+
+# keep only chromosomes with more than 15 segments (enough data)
+chromothripsis_candidates <- sample_chr[sample_chr$n_segments > 15, ]
+
+# sort descending by n_switches
+chromothripsis_candidates <- chromothripsis_candidates[
+  order(chromothripsis_candidates$n_switches, decreasing = TRUE), ]
+
+# keep only top 20
+top20 <- chromothripsis_candidates[1:20, ]
+
+# create label: Sample name + chromosome
+top20$label <- paste(top20$Sample, "Chr", top20$Chromosome)
+
+# set factor order so ggplot respects the ranking
+top20$label <- factor(top20$label, levels = top20$label[order(top20$n_switches)])
+
+# plot
+ggplot(top20, aes(x = label, y = n_switches, fill = Chromosome)) +
+  geom_col() +
+  coord_flip() +
+  theme_minimal(base_size = 8) +
+  labs(title    = "Chromothripsis Candidates – Top 20",
+       subtitle = "Number of strong segment switches (>0.5) per chromosome",
+       x = "Sample + Chromosome",
+       y = "Number of switches")
+```
+
