@@ -436,6 +436,125 @@ cnv_data %>%
   distinct()
 ```
 
+Analysen für Chromotrypsis:
+
+```{r}
+# arrange kommt aus dplyr, kurz laden
+library(dplyr)
+
+cnv_filtered %>%
+  filter(Sample == "TCGA-L5-A891-01A-11D-A36I-01",
+         Chromosome == "19") %>%
+  select(Start, End, Segment_Mean) %>%
+  mutate(approx_CN = round(2 * 2^Segment_Mean)) %>%
+  arrange(Start)
+```
+Plot zu der Tabelle oben drüber um zu sehen ob die CN des Top Patienten oszillieren oder nicht:
+```{r}
+cnv_filtered %>%
+  filter(Sample == "TCGA-L5-A891-01A-11D-A36I-01",
+         Chromosome == "19") %>%
+  mutate(approx_CN = round(2 * 2^Segment_Mean),
+         mid = (Start + End) / 2) %>%
+  ggplot(aes(x = mid, y = approx_CN)) +
+  geom_step(color = "black", linewidth = 0.6) +
+  geom_point(aes(color = factor(approx_CN)), size = 2) +
+  geom_hline(yintercept = 2, linetype = "dashed", color = "grey50") +
+  theme_minimal(base_size = 11) +
+  labs(
+    title    = "Kopienzahlprofil – TCGA-L5-A891 Chromosom 19",
+    subtitle = "Chromothripsis-Kandidat: oszilliert zwischen wenigen Zuständen?",
+    x        = "Position auf Chr19",
+    y        = "Geschätzte Kopienzahl",
+    color    = "Kopienzahl"
+  )
+```
+
+Hier werden mal alle drei Kandidaten verglichen:
+
+```{r}
+# Alle drei Top-Kandidaten in einem Plot
+top3_samples <- c(
+  "TCGA-L5-A891-01A-11D-A36I-01",
+  "TCGA-R6-A6XQ-01B-11D-A33D-01",
+  "TCGA-V5-A7RE-01A-11D-A350-01"
+)
+
+top3_chr <- c("19", "11", "17")  # jeweiliges betroffenes Chromosom
+
+# Daten für alle drei filtern
+plot_data <- cnv_filtered %>%
+  filter(
+    (Sample == top3_samples[1] & Chromosome == top3_chr[1]) |
+    (Sample == top3_samples[2] & Chromosome == top3_chr[2]) |
+    (Sample == top3_samples[3] & Chromosome == top3_chr[3])
+  ) %>%
+  mutate(
+    approx_CN = round(2 * 2^Segment_Mean),
+    mid       = (Start + End) / 2,
+    label     = paste0(
+      case_when(
+        Sample == top3_samples[1] ~ "Patient 1 (A891) – Chr19 – 207 Wechsel",
+        Sample == top3_samples[2] ~ "Patient 2 (A6XQ) – Chr11 – 155 Wechsel",
+        Sample == top3_samples[3] ~ "Patient 3 (A7RE) – Chr17 – 110 Wechsel"
+      )
+    )
+  )
+
+# Plot
+ggplot(plot_data, aes(x = mid, y = approx_CN)) +
+  geom_step(color = "black", linewidth = 0.5) +
+  geom_point(aes(color = factor(approx_CN)), size = 1.5) +
+  geom_hline(yintercept = 2, linetype = "dashed", color = "grey50") +
+  facet_wrap(~label, ncol = 1, scales = "free_x") +
+  theme_minimal(base_size = 10) +
+  labs(
+    title  = "Kopienzahlprofil – Top 3 Chromothripsis-Kandidaten",
+    x      = "Position auf Chromosom",
+    y      = "Geschätzte Kopienzahl",
+    color  = "Kopienzahl"
+  )
+```
+
+```{r}
+# Segmentwechsel-Dichte pro Chromosom und Patient berechnen
+segment_density <- cnv_filtered %>%
+  filter(sample_type == "Tumor") %>%
+  group_by(Sample, Chromosome) %>%
+  summarise(
+    n_seg         = n(),
+    chr_length_mb = (max(End) - min(Start)) / 1e6,
+    density       = n_seg / chr_length_mb,  # Segmente pro Megabase
+    .groups = "drop"
+  )
+
+# Nur die Top-Ausreißer markieren
+top_hits <- segment_density %>%
+  arrange(desc(density)) %>%
+  head(5)
+
+# Boxplot: Verteilung der Dichte pro Chromosom, Ausreißer markiert
+ggplot(segment_density, aes(x = factor(Chromosome, 
+                                levels = c(as.character(1:22), "X")), 
+                            y = density)) +
+  geom_boxplot(outlier.shape = NA, fill = "grey90") +
+  geom_jitter(width = 0.2, size = 0.5, alpha = 0.3, color = "steelblue") +
+  # Top-Hits rot markieren
+  geom_point(data = top_hits, color = "firebrick", size = 3) +
+  geom_text(data = top_hits, 
+            aes(label = paste0(substr(Sample, 6, 12), "\nChr", Chromosome)),
+            size = 2.5, hjust = -0.1, color = "firebrick") +
+  theme_minimal(base_size = 10) +
+  theme(axis.text.x = element_text(size = 8)) +
+  labs(
+    title    = "Segment-Dichte pro Chromosom – Chromothripsis Screening",
+    subtitle = "Rote Punkte = stärkste Ausreißer (Kandidaten für Chromothripsis)",
+    x        = "Chromosom",
+    y        = "Segmente pro Megabase"
+  )
+```
+
+
 3. Schritt: Frequenzy Plot
 
 ```{r}
@@ -526,20 +645,16 @@ ggplot(freq_data, aes(x = bin, y = freq_plot, fill = cnv_type)) +
     fill     = "CNV Typ"
   )
 ```
-
 ```{r}
-ggplot(freq_data, aes(x = bin)) +
-  # Gains oben
-  geom_area(data = freq_data %>% filter(cnv_type == "Gain"),
-            aes(y = freq_plot), fill = "firebrick", alpha = 0.9) +
-  # Losses unten
-  geom_area(data = freq_data %>% filter(cnv_type == "Loss"),
-            aes(y = freq_plot), fill = "steelblue", alpha = 0.9) +
-  # Nulllinie
+y_max <- max(abs(freq_data$freq_plot)) * 1.1
+
+ggplot(freq_data, aes(x = bin, y = freq_plot, fill = cnv_type)) +
+  geom_col(width = bin_size * 0.9) +
   geom_hline(yintercept = 0, color = "black", linewidth = 0.4) +
-  # Chromosomgrenzen
   geom_vline(xintercept = chr_lengths$offset,
              color = "grey40", linewidth = 0.3, linetype = "dashed") +
+  scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue"),
+                    name = "CNV Typ") +
   scale_x_continuous(
     breaks = chr_mids$mid,
     labels = chr_mids$Chromosome,
@@ -547,14 +662,13 @@ ggplot(freq_data, aes(x = bin)) +
   ) +
   scale_y_continuous(
     labels = function(x) paste0(abs(round(x * 100)), "%"),
-    limits = c(-1, 1),
-    breaks = c(-1, -0.5, 0, 0.5, 1)
+    limits = c(-y_max, y_max)
   ) +
-  theme_minimal(base_size = 10) +
+  theme_minimal(base_size = 11) +
   theme(
     panel.grid.major.x = element_blank(),
     panel.grid.minor   = element_blank(),
-    axis.text.x        = element_text(size = 7)
+    axis.text.x        = element_text(size = 9)
   ) +
   labs(
     title    = "Genomweiter CNV Frequency Plot – Tumorproben",
@@ -563,4 +677,41 @@ ggplot(freq_data, aes(x = bin)) +
     y        = "Frequenz"
   )
 ```
+Histogramm für Jakoooob: (der ist gut den nehm ich so erstmal)
+```{r}
+# Gains und Losses als absoluten Anteil an FGA berechnen
+# Gesamthöhe bleibt immer exakt fraction_genome_altered * 100
+tumor_instability$gains_pct <- (tumor_instability$n_gains / 
+                                (tumor_instability$n_gains + tumor_instability$n_losses)) * 
+                                tumor_instability$fraction_genome_altered * 100
 
+tumor_instability$losses_pct <- (tumor_instability$n_losses / 
+                                 (tumor_instability$n_gains + tumor_instability$n_losses)) * 
+                                 tumor_instability$fraction_genome_altered * 100
+
+# Langformat
+tumor_long <- pivot_longer(
+  tumor_instability,
+  cols      = c(gains_pct, losses_pct),
+  names_to  = "cnv_type",
+  values_to = "pct"
+)
+
+tumor_long$cnv_type <- ifelse(tumor_long$cnv_type == "gains_pct", "Gain", "Loss")
+
+# Plot
+ggplot(tumor_long, aes(x = Sample, y = pct, fill = cnv_type)) +
+  geom_col(position = "stack") +
+  scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue")) +
+  theme_minimal(base_size = 7) +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, size = 4)) +
+  labs(
+    title    = "Genomische Instabilität pro Patient",
+    subtitle = paste0("n = ", nrow(tumor_instability), " Tumoren | absteigend sortiert"),
+    x        = "Sample",
+    y        = "Fraction Genome Altered (%)",
+    fill     = "CNV Typ"
+  )
+```
+ 
+ 
