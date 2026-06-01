@@ -1,0 +1,117 @@
+---
+title: "ExtraCode"
+output: html_document
+---
+
+Excluded from main code PCA, because it is not necessary given high computational power:
+Sort by variance:
+```{r}
+genes_var <- apply(tpm_log, 1, var)
+genes_var_sorted <- sort(genes_var, decreasing = TRUE)
+```
+
+Extract 1000 most varied genes:
+```{r}
+top1000 <- names(genes_var_sorted[1:1000])
+tpm_top1000 <- tpm_log[top1000, ]
+```
+
+```{r}
+min(p_values_wilcox)
+results_wilcox[which.min(results_wilcox$p_value), ]
+sum(results_wilcox$p_value == results_wilcox$p_value[gene_name == "WDR54"])
+gene_test <- tpm_matrix[1, ]
+tumor_vals   <- log2(gene_test[tumor_samples_matched] + 1)
+healthy_vals <- log2(gene_test[healthy_samples_sorted] + 1)
+tumor_vals == healthy_vals
+wilcox.test(tumor_vals, healthy_vals, paired = TRUE, exact = FALSE)
+all_zeros <- rowSums(tpm_matrix[, tumor_samples_matched] == 0) == length(tumor_samples_matched) &
+             rowSums(tpm_matrix[, healthy_samples_sorted] == 0) == length(healthy_samples_sorted)
+
+sum(all_zeros)
+```
+
+```{r}
+rowData(data_se)$gene_name[which.max(results_wilcox$log_fold_change)]
+rowData(data_se)$gene_name[which.min(results_wilcox$log_fold_change)]
+tpm_matrix[rowData(data_se)$gene_name == "CXCL1", tumor_samples_matched]
+tpm_matrix[rowData(data_se)$gene_name == "CXCL1", healthy_samples_sorted]
+```
+
+
+Without BH-correction:
+```{r}
+library(ggrepel)
+results_ttest$significant <- results_wilcox$p_value < 0.05 & abs(results_ttest$log_fold_change) > 1
+
+results_ttest$category <- "Not Significant"
+results_ttest$category[results_ttest$log_fold_change > 1 & results_ttest$p_value < 0.05] <- "Upregulated"
+results_ttest$category[results_ttest$log_fold_change < -1 & results_ttest$p_value < 0.05] <- "Downregulated"
+
+results_ttest_sortedbyscore <- results_ttest[order(results_ttest$score, decreasing = TRUE), ]
+important_genes <- results_ttest_sortedbyscore$gene_name[1:6]
+top_label <- results_ttest[results_ttest$gene_name %in% important_genes, ]
+
+
+ggplot(results_ttest, aes(x = log_fold_change, y = -log10(p_value),
+                            color = category)) +
+  geom_point(alpha = 0.5, size = 1) +
+  scale_color_manual(values = c("Not Significant" = "grey",
+                                "Upregulated"     = "#E05A4E",
+                                "Downregulated"   = "#4A90D9")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed", alpha = 0.5) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", alpha = 0.5) +
+  geom_label_repel(
+      data = top_label,
+      aes(label = gene_name),
+      size = 3, 
+      max.overlaps = 20,
+      point.padding = 3) +
+  scale_y_continuous(limits = c(0, 8))  +
+  scale_x_continuous(limits = c(-10, 10)) +
+  labs(
+    title   = "Tumor vs. Healthy: Differential Expression",
+    x       = "log2 Fold Change",
+    y       = "-log10(p-value)",
+    color   = "Expression"
+  ) +
+  theme_minimal()
+```
+
+With BH-correction:
+```{r}
+library(ggrepel)
+results_ttest$significant <- results_ttest$p_adj < 0.05 & abs(results_ttest$log_fold_change) > 1
+
+results_ttest$category <- "Not Significant"
+results_ttest$category[results_ttest$log_fold_change > 1 & results_ttest$p_adj < 0.05] <- "Upregulated"
+results_ttest$category[results_ttest$log_fold_change < -1 & results_ttest$p_adj < 0.05] <- "Downregulated"
+
+results_ttest_sortedbyscore <- results_ttest[order(results_ttest$score, decreasing = TRUE), ]
+important_genes <- results_ttest_sortedbyscore$gene_name[1:6]
+top_label <- results_ttest[results_ttest$gene_name %in% important_genes, ]
+
+ggplot(results_ttest, aes(x = log_fold_change, y = -log10(p_adj),
+                            color = category)) +
+  geom_point(alpha = 0.5, size = 1) +
+  scale_color_manual(values = c("Not Significant" = "grey",
+                                "Upregulated"     = "#E05A4E",
+                                "Downregulated"   = "#4A90D9")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed", alpha = 0.5) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", alpha = 0.5) +
+  geom_label_repel(
+      data = top_label,
+      aes(label = gene_name),
+      size = 3, 
+      max.overlaps = 20,
+      point.padding = 3) +
+  scale_y_continuous(limits = c(0, 4))  +
+  scale_x_continuous(limits = c(-10, 10)) +
+  labs(
+    title   = "Tumor vs. Healthy: Differential Expression",
+    x       = "log2 Fold Change",
+    y       = "-log10(p-value)",
+    color   = "Expression"
+  ) +
+  theme_minimal()
+```
