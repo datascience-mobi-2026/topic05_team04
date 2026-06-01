@@ -178,3 +178,34 @@ ggplot(df, aes(x = days_to_death)) +
   ) +
   theme_minimal()
 ```
+
+```{r}
+colnames(colData(data_se))
+```
+
+```{r}
+colData(data_se)[1:4,]
+```
+
+```{r}
+colData(data_se)$'paper_Histological Type'
+```
+
+```{r}
+colData(data_se)$sample_type
+```
+
+
+```{r}
+healthy_samples <- grep("-11A", colnames(tpm_matrix))
+eac_samples <- which(colData(data_se)$'paper_Histological Type' == "AC")
+escc_samples <- which(colData(data_se)$'paper_Histological Type' == "ESCC")
+healthy_patient_ids <- substr(colnames(tpm_matrix)[healthy_samples], 1, 12)
+tumor_samples_matched <- which(substr(colnames(tpm_matrix), 1, 12) %in% healthy_patient_ids & grepl("-01", colnames(tpm_matrix)))
+eac_samples_matched <- intersect(eac_samples, tumor_samples_matched)
+escc_samples_matched <- intersect(escc_samples, tumor_samples_matched)
+healthy_eac <- which(substr(colnames(tpm_matrix), 1, 12) %in% substr(colnames(tpm_matrix)[eac_samples], 1, 12) & grepl("-11", colnames(tpm_matrix))
+healthy_escc <- which(substr(colnames(tpm_matrix), 1, 12) %in% substr(colnames(tpm_matrix)[escc_samples], 1, 12) & grepl("-11", colnames(tpm_matrix))
+```
+
+
