@@ -256,9 +256,9 @@ plot(results_wilcox$log_fold_change, -log10(results_wilcox$p_value),
      pch = 19, cex = 0.3,
      xlim = c(-max_lfc, max_lfc),
      ylim = c(0, 8),
-     xlab = "log2 fold change (ESCC vs EAC)",
+     xlab = "log2 fold change (Tumor vs healthy)",
      ylab = "-log10 adjusted p-value",
-     main = "Volcano plot: ESCC vs EAC")
+     main = "Volcano plot: Tumor vs healthy samples")
 
 abline(v = c(-1, 1), lty = 5, col = "grey")
 abline(h = -log10(0.05), lty = 5, col = "grey")
@@ -268,6 +268,85 @@ text(x      = results_wilcox$log_fold_change[labels_indexes],
      labels = results_wilcox$gene_name[labels_indexes],
      pos    = 3,  
      cex    = 0.8)
+```
+
+Checkpoint-inhibitor genes:
+```{r}
+checkpoint_genes <- c("CD274","PDCD1", "CTLA4", "LAG3","HAVCR2","TIGIT","PDCD1LG2")
+
+checkpoint_gene_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name %in% checkpoint_genes]
+tpm_checkpoint <- tpm_matrix[checkpoint_gene_id, c(tumor_samples_matched, healthy_samples_sorted)]
+
+rownames(tpm_checkpoint) <- rowData(data_se)$gene_name[match(checkpoint_gene_id,rownames(rowData(data_se)))]
+
+checkpoint_df <- data.frame(
+  gene       = rep(rownames(tpm_checkpoint), ncol(tpm_checkpoint)),
+  expression = as.vector(log2(tpm_checkpoint + 1)),
+  group      = rep(c(rep("Tumor",   length(tumor_samples_matched)),
+                     rep("Healthy", length(healthy_samples_sorted))),
+                   each = nrow(tpm_checkpoint))
+)
+
+ggplot(checkpoint_df, aes(x = gene, y = expression, fill = group)) +
+  geom_boxplot(alpha = 0.8) +
+  scale_fill_manual(values = c("Tumor"   = "#E05A4E",
+                               "Healthy" = "#4A90D9")) +
+  labs(title = "Checkpoint Expression: Tumor vs. Healthy",
+       x = "", y = "log2(TPM + 1)") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+
+Visualize expression in healthy vs. tumor tissue for CTLA4:
+```{r}
+ctla4_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "CTLA4"]
+patient_ids <- substr(colnames(tpm_tumor_matched), 1, 12)
+
+ctla4_df <- data.frame(
+  patient    = rep(patient_ids, 2),
+  group      = c(rep("Tumor Tissue", length(tumor_samples_matched)),
+                 rep("Healthy Tissue", length(healthy_samples_sorted))),
+  expression = c(tpm_tumor_matched[ctla4_id, ], tpm_healthy[ctla4_id, ]) 
+)
+
+ggplot(ctla4_df, aes(x = patient, y = expression, fill = group)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = c("Tumor Tissue"   = "#E05A4E",
+                               "Healthy Tissue" = "#4A90D9")) +
+  labs(title = "CTLA4 Expression: Tumor vs. Healthy",
+       x = "Patient", y = "Expression Level") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+Significance-Test for CTLA4:
+```{r}
+ctla4_expr_tumor   <- log2(tpm_tumor_matched[ctla4_id, ] + 1)
+ctla4_expr_healthy <- log2(tpm_healthy[ctla4_id, ] + 1)
+
+t.test(ctla4_expr_tumor, ctla4_expr_healthy, paired = TRUE)
+
+stripchart(list(Healthy = ctla4_expr_healthy, Tumor = ctla4_expr_tumor),
+           vertical = TRUE, pch = 19, col = c("#4A90D9", "#E05A4E"),
+           main = "CTLA4 Expression: Tumor vs. Healthy",
+           ylab = "log2(TPM + 1)")
+```
+
+Significance test for ESCC and EAC:
+```{r}
+p_vals_checkpoint <- sapply(rownames(checkpoint_tumor), function(g) {
+  t.test(log2(tpm_matrix[checkpoint_gene_id[rownames(checkpoint_tumor) == g], escc_samples] + 1),
+         log2(tpm_matrix[checkpoint_gene_id[rownames(checkpoint_tumor) == g], eac_samples] + 1))$p.value
+})
+
+barplot(-log10(p_vals_checkpoint),
+        col = ifelse(p_vals_checkpoint < 0.05, "#E05A4E", "grey"),
+        las = 2,
+        ylab = "-log10(p-value)",
+        main = "Checkpoint Genes: ESCC vs. EAC")
+
+abline(h = -log10(0.05), lty = 2, col = "darkgrey")
 ```
 
 
