@@ -50,6 +50,7 @@ ggplot(pca_df_total, aes(x = PC1, y = PC2, color = sample)) +
   ) +
   theme_minimal()
 ```
+--> Separation of EAC and ESCC still dominates cluster structures. Therefore, only one cancer subtype should be taken into the PCA analysis, in order to more precisely identify a separation between healthy and tumor samples. Since 10 of the 12 healthy samples are from EAC patients, this will be done for EAC patients:
 
 Only for EAC:
 ```{r}
@@ -74,8 +75,9 @@ ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = sample)) +
   ) +
   theme_minimal()
 ```
+Despite the low number of healthy samples, a separation of healthy and tumor samples by PC1 can be observed, proving their significant differences in expression. Loadings of PC1 can now be identified in order to gain some initial insight into which genes might be responsible for the properties of tumor cells compared to healthy cells in EAC. The results can later be compared to the genes identified through significance testing.
 
-PC1 separates healthy from tumor samples --> identify laodings:
+Identify PC1 laodings:
 ```{r}
 loadings_pc1_ac_total <- pca_result_ac_total$rotation[, "PC1"]
 loadings_pc1_ac_total_sorted_decr <- sort(loadings_pc1_ac_total, decreasing = TRUE)
@@ -92,9 +94,9 @@ ggplot(df_loadings_pc1_ac_total, aes(x = reorder(gene, loading), y = loading)) +
   labs(title = "Top PC1 Loadings – EAC", x = "Gene", y = "Loading") +
   theme_minimal()
 ```
+These genes can be further classified as tumor-suprresor genes or oncogenes based on their known physiological function.
 
-
-Wilcoxon_Test:
+t-Test:
 ```{r}
 tpm_tumor_matched  <- tpm_matrix[, tumor_samples_matched]
 tpm_healthy <- tpm_matrix[, healthy_samples]
@@ -109,15 +111,7 @@ tpm_healthy_log <- log2(tpm_healthy + 1)
 
 genes_nonzero <- rowSums(tpm_matrix[, c(tumor_samples_matched, healthy_samples_sorted)] > 0) > 0
 
-# p_values_wilcox <- rep(NA, nrow(tpm_matrix))
-# p_values_wilcox[genes_nonzero] <- apply(tpm_matrix[genes_nonzero, ], 1, function(gene) {
-#   tumor_vals   <- log2(gene[tumor_samples_matched] + 1)
-#   healthy_vals <- log2(gene[healthy_samples_sorted] + 1)
-#   wilcox.test(tumor_vals, healthy_vals, 
-#               paired = TRUE, exact = FALSE)$p.value
-# })
-
-p_values_wilcox <- apply(tpm_matrix, 1, function(gene) {
+p_values_ttest <- apply(tpm_matrix, 1, function(gene) {
   tumor_vals   <- log2(gene[tumor_samples_matched] + 1)
   healthy_vals <- log2(gene[healthy_samples_sorted] + 1)
   t.test(tumor_vals, healthy_vals, paired = TRUE)$p.value
@@ -126,26 +120,26 @@ p_values_wilcox <- apply(tpm_matrix, 1, function(gene) {
 
 Benjamini-Hochberg-Correction:
 ```{r}
-p_adj_wilcox <- p.adjust(p_values_wilcox, method = "BH")
+p_adj_ttest <- p.adjust(p_values_ttest, method = "BH")
 ```
 
 Visualize results from Wilcoxon-Test
 ```{r}
-results_wilcox <- data.frame(
+results_ttest <- data.frame(
   gene_name = rowData(data_se)$gene_name,
-  p_value   = p_values_wilcox,
-  p_adj     = p_adj_wilcox
+  p_value   = p_values_ttest,
+  p_adj     = p_adj_ttest
 )
-results_wilcox$log_fold_change <- rowMeans(log2(tpm_matrix[, tumor_samples_matched] + 1)) - 
+results_ttest$log_fold_change <- rowMeans(log2(tpm_matrix[, tumor_samples_matched] + 1)) - 
        rowMeans(log2(tpm_matrix[, healthy_samples_sorted] + 1))
 
-results_wilcox$score <- -log10(results_wilcox$p_adj) * abs(results_wilcox$log_fold_change)
-top20_wilcox <- head(results_wilcox[order(results_wilcox$score, decreasing = TRUE), ], 20)
+results_ttest$score <- -log10(results_ttest$p_adj) * abs(results_ttest$log_fold_change)
+top20_ttest <- head(results_ttest[order(results_ttest$score, decreasing = TRUE), ], 20)
 
-top20_wilcox$direction <- ifelse(top20_wilcox$log_fold_change > 0, 
+top20_ttest$direction <- ifelse(top20_ttest$log_fold_change > 0, 
                                   "Upregulated", "Downregulated")
 
-ggplot(top20_wilcox, aes(x = reorder(gene_name, -log10(p_value)), 
+ggplot(top20_ttest, aes(x = reorder(gene_name, -log10(p_value)), 
                   y = -log10(p_value),
                   fill = direction)) +
   geom_bar(stat = "identity", alpha = 0.8) +
@@ -162,97 +156,16 @@ ggplot(top20_wilcox, aes(x = reorder(gene_name, -log10(p_value)),
   ) +
   theme_minimal()
 ```
-Volcano Plot without BH-correction:
+As seen in the plot, most of the significant genes are genes that are upregulated in tumor cells compared to healthy samples. In addition to the significance, the fold change is also important to consider in order to assess the relevance of a gene. Significance and fold change can be visualized in a Volcano Plot. The genes which are both very significant and have a high fold change, are labeled in the plot.
+
+Volcano-Plot:
 ```{r}
-library(ggrepel)
-results_wilcox$significant <- results_wilcox$p_value < 0.05 & abs(results_wilcox$log_fold_change) > 1
-
-results_wilcox$category <- "Not Significant"
-results_wilcox$category[results_wilcox$log_fold_change > 1 & results_wilcox$p_value < 0.05] <- "Upregulated"
-results_wilcox$category[results_wilcox$log_fold_change < -1 & results_wilcox$p_value < 0.05] <- "Downregulated"
-
-results_wilcox_sortedbyscore <- results_wilcox[order(results_wilcox$score, decreasing = TRUE), ]
-important_genes <- results_wilcox_sortedbyscore$gene_name[1:6]
-top_label <- results_wilcox[results_wilcox$gene_name %in% important_genes, ]
-
-
-ggplot(results_wilcox, aes(x = log_fold_change, y = -log10(p_value),
-                            color = category)) +
-  geom_point(alpha = 0.5, size = 1) +
-  scale_color_manual(values = c("Not Significant" = "grey",
-                                "Upregulated"     = "#E05A4E",
-                                "Downregulated"   = "#4A90D9")) +
-  geom_vline(xintercept = c(-1, 1), linetype = "dashed", alpha = 0.5) +
-  geom_hline(yintercept = -log10(0.05), linetype = "dashed", alpha = 0.5) +
-  geom_label_repel(
-      data = top_label,
-      aes(label = gene_name),
-      size = 3, 
-      max.overlaps = 20,
-      point.padding = 3) +
-  scale_y_continuous(limits = c(0, 8))  +
-  scale_x_continuous(limits = c(-10, 10)) +
-  labs(
-    title   = "Tumor vs. Healthy: Differential Expression",
-    x       = "log2 Fold Change",
-    y       = "-log10(p-value)",
-    color   = "Expression"
-  ) +
-  theme_minimal()
-```
-
-
-Volcano-Plot with BH-correction:
-```{r}
-library(ggrepel)
-results_wilcox$significant <- results_wilcox$p_adj < 0.05 & abs(results_wilcox$log_fold_change) > 1
-
-results_wilcox$category <- "Not Significant"
-results_wilcox$category[results_wilcox$log_fold_change > 1 & results_wilcox$p_adj < 0.05] <- "Upregulated"
-results_wilcox$category[results_wilcox$log_fold_change < -1 & results_wilcox$p_adj < 0.05] <- "Downregulated"
-
-results_wilcox_sortedbyscore <- results_wilcox[order(results_wilcox$score, decreasing = TRUE), ]
-important_genes <- results_wilcox_sortedbyscore$gene_name[1:6]
-top_label <- results_wilcox[results_wilcox$gene_name %in% important_genes, ]
-
-ggplot(results_wilcox, aes(x = log_fold_change, y = -log10(p_adj),
-                            color = category)) +
-  geom_point(alpha = 0.5, size = 1) +
-  scale_color_manual(values = c("Not Significant" = "grey",
-                                "Upregulated"     = "#E05A4E",
-                                "Downregulated"   = "#4A90D9")) +
-  geom_vline(xintercept = c(-1, 1), linetype = "dashed", alpha = 0.5) +
-  geom_hline(yintercept = -log10(0.05), linetype = "dashed", alpha = 0.5) +
-  geom_label_repel(
-      data = top_label,
-      aes(label = gene_name),
-      size = 3, 
-      max.overlaps = 20,
-      point.padding = 3) +
-  scale_y_continuous(limits = c(0, 4))  +
-  scale_x_continuous(limits = c(-10, 10)) +
-  labs(
-    title   = "Tumor vs. Healthy: Differential Expression",
-    x       = "log2 Fold Change",
-    y       = "-log10(p-value)",
-    color   = "Expression"
-  ) +
-  theme_minimal()
-```
-
-
-
-```{r}
-results_wilcox[order(results_wilcox$score, decreasing = TRUE), ]
-max(results_wilcox$p_value)
-```
-```{r}
-max_lfc <- max(abs(results_wilcox$log_fold_change), na.rm = TRUE)
+max_lfc <- max(abs(results_ttest$log_fold_change), na.rm = TRUE)
 genes_with_labels <- c("MMP3", "LIPF", "CXCL1", "CDCA3", "MMP3", "MT1M")
-labels_indexes <- which(results_wilcox$gene_name %in% genes_with_labels)
+labels_indexes <- which(results_ttest$gene_name %in% genes_with_labels)
 
-plot(results_wilcox$log_fold_change, -log10(results_wilcox$p_value),
-     col = ifelse(results_wilcox$log_fold_change > 1 & -log10(results_wilcox$p_value) > -log10(0.05), "#E05A4E", ifelse(results_wilcox$log_fold_change < -1 & -log10(results_wilcox$p_value) > -log10(0.05), "#4A90D9", "gray")),
+plot(results_ttest$log_fold_change, -log10(results_ttest$p_value),
+     col = ifelse(results_ttest$log_fold_change > 1 & -log10(results_ttest$p_value) > -log10(0.05), "#E05A4E", ifelse(results_ttest$log_fold_change < -1 & -log10(results_ttest$p_value) > -log10(0.05), "#4A90D9", "gray")),
      pch = 19, cex = 0.3,
      xlim = c(-max_lfc, max_lfc),
      ylim = c(0, 8),
@@ -263,11 +176,16 @@ plot(results_wilcox$log_fold_change, -log10(results_wilcox$p_value),
 abline(v = c(-1, 1), lty = 5, col = "grey")
 abline(h = -log10(0.05), lty = 5, col = "grey")
 
-text(x      = results_wilcox$log_fold_change[labels_indexes],
-     y      = -log10(results_wilcox$p_value[labels_indexes]),
-     labels = results_wilcox$gene_name[labels_indexes],
+text(x      = results_ttest$log_fold_change[labels_indexes],
+     y      = -log10(results_ttest$p_value[labels_indexes]),
+     labels = results_ttest$gene_name[labels_indexes],
      pos    = 3,  
      cex    = 0.8)
+```
+
+```{r}
+results_ttest[order(results_ttest$score, decreasing = TRUE), ]
+max(results_ttest$p_value)
 ```
 
 Checkpoint-inhibitor genes:
@@ -296,7 +214,8 @@ ggplot(checkpoint_df, aes(x = gene, y = expression, fill = group)) +
   theme_minimal() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
-
+Almost all checkpoint genes show upregulation in tumor compared to healthy samples. However, this can be the case for many genes, so significance testing is required.
+Among the checkpoint genes, CTL4 is particularly upregulated in tumor cells. The expression level for both tissue types can be visualized for all patients with matched healthy samples. A plot like this could guide therapy decisions for using checkpoint inhibitors based on each cancer.
 
 Visualize expression in healthy vs. tumor tissue for CTLA4:
 ```{r}
@@ -319,6 +238,8 @@ ggplot(ctla4_df, aes(x = patient, y = expression, fill = group)) +
   theme_minimal() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
+Except for patient TCGA-V5-A7RE, all patients show a significantly higher expression of CTLA4 on tumor cells. This suggests, that checkpoint inhibitor drugs against CTLA4 such as Ipilimumab might be useful for many patients.
+
 
 Significance-Test for CTLA4:
 ```{r}
