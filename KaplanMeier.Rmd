@@ -1,0 +1,138 @@
+---
+title: "KaplanMeier"
+output: html_document
+---
+
+First, try to implement Kaplan-Meier plot based on EAC vs ESCC.
+
+Define subgroups:
+```{r}
+tumor_metadata <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
+vital_status <- tumor_metadata$vital_status
+days_to_death <- tumor_metadata$days_to_death
+eac_samples <- which(tumor_metadata$'paper_Histological Type' == "AC")
+escc_samples <- which(tumor_metadata$'paper_Histological Type' == "ESCC")
+days_to_death_eac <- days_to_death[eac_samples]
+days_to_death_escc <- days_to_death[escc_samples]
+last_known <- tumor_metadata$'paper_Days to last known alive'
+last_known_alive <- last_known[vital_status == "Alive"]
+last_known_alive
+sum(is.na(last_known_alive))
+```
+Investigate survival for EAC vs. ESCC:
+```{r}
+sum(is.na(days_to_death_eac))
+sum(is.na(days_to_death_escc))
+length(eac_samples)
+length(escc_samples)
+sum(is.na(days_to_death_eac)) / length(eac_samples)
+sum(is.na(days_to_death_escc)) / length(escc_samples)
+```
+--> survival rate apparently higher for ESCC
+
+```{r}
+lk_al_eac <- last_known_alive[eac_samples[vital_status == "Alive"]]
+lk_al_escc <- last_known_alive[escc_samples[vital_status == "Alive"]]
+
+ddd_eac_clean<- days_to_death_eac[is.na(days_to_death_eac) == "FALSE"]
+ddd_escc_clean <- days_to_death_escc[is.na(days_to_death_escc) == "FALSE"]
+lk_al_eac_clean <- lk_al_eac[is.na(lk_al_eac) == "FALSE"]
+lk_al_escc_clean <- lk_al_escc[is.na(lk_al_escc) == "FALSE"]
+ddd_eac_clean
+ddd_escc_clean
+lk_al_eac_clean
+lk_al_escc_clean
+```
+
+```{r}
+intersect(ddd_eac_clean, lk_al_eac_clean)
+intersect(ddd_escc_clean, lk_al_escc_clean)
+
+events_eac <- unique(c(ddd_eac_clean, lk_al_eac_clean))
+events_eac_ordered <- sort(events_eac)
+events_eac_ordered
+
+ddd_eac_ordered <- sort(ddd_eac_clean)
+ddd_eac_ordered
+
+events_escc <- unique(c(ddd_escc_clean, lk_al_escc_clean))
+events_escc_ordered <- sort(events_escc)
+
+ddd_escc_ordered <- sort(ddd_escc_clean)
+```
+
+Alogrithm for EAC:
+```{r}
+surv_prob_eac <- list()
+censoring_list <- list()
+prob_value <- 100
+at_risk <- length(eac_samples)
+for (i in events_eac_ordered) {
+  if (i %in% ddd_eac_ordered) {
+     dead <- sum(ddd_eac_ordered == i)
+     prob_value <- prob_value * (1 - (dead / at_risk)) 
+     at_risk <- at_risk - dead 
+     surv_prob_eac[[length(surv_prob_eac) + 1]] <- prob_value
+  }
+  if (i %in% lk_al_eac_clean) {
+     lk <- sum(lk_al_eac_clean == i)
+     at_risk <- at_risk - lk
+     censoring_list[[length(censoring_list) + 1]] <- prob_value
+  }
+}
+
+df_eac_surv <- data.frame(
+  days = unlist(ddd_eac_ordered),
+  survival = unlist(surv_prob_eac)
+)
+```
+
+Visualize EAC plot:
+```{r}
+library(ggplot2)
+ggplot(df_eac_surv, aes(x = days, y = survival)) +
+  geom_step(color = "blue", linewidth = 0.8, direction = "hv") +
+  theme_minimal()
+```
+
+Algorithm for ESCC:
+```{r}
+surv_prob_escc <- list()
+censoring_list <- list()
+prob_value <- 100
+at_risk <- length(escc_samples)
+for (i in events_escc_ordered) {
+  if (i %in% ddd_escc_ordered) {
+     dead <- sum(ddd_escc_ordered == i)
+     prob_value <- prob_value * (1 - (dead / at_risk)) 
+     at_risk <- at_risk - dead 
+     surv_prob_escc[[length(surv_prob_escc) + 1]] <- prob_value
+  }
+  if (i %in% lk_al_escc_clean) {
+     lk <- sum(lk_al_escc_clean == i)
+     at_risk <- at_risk - lk
+     censoring_list[[length(censoring_list) + 1]] <- prob_value
+  }
+}
+
+df_escc_surv <- data.frame(
+  days = unlist(ddd_escc_ordered),
+  survival = unlist(surv_prob_escc)
+)
+```
+
+Visualize plot for both subtypes:
+```{r}
+ggplot() +
+  geom_step(data = df_eac_surv, aes(x = days, y = survival, color = "EAC"), linewidth = 0.8, direction = "hv") +
+  geom_step(data = df_escc_surv, aes(x = days, y = survival, color = "ESCC"), linewidth = 0.8, direction = "hv") +
+  scale_color_manual(values = c("EAC" = "blue", "ESCC" = "red")) +
+  labs(title = "Kaplan-Meier-Curves EAC vs ESCC", x = "Days", y = "Survival probability", color = "Subtype") +
+  theme_minimal()
+```
+
+
+
+
+
+
