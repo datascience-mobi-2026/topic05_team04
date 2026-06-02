@@ -18,13 +18,13 @@ Not all mutations all relevant for the Oncoplot. While some mutations are protei
 ```{r}
 relevant_mutations <- c("Missense_Mutation", "Nonsense_Mutation", "Frame_Shift_Del", "Frame_Shift_Ins", "Splice_Site", "In_Frame_Del", "In_Frame_Ins", "Nonstop_Mutation", "Translation_Start_Site")
 
-maf_filtered <- maf_data[maf_data$Variant_Classification %in% relevant_mutations & is.na(maf_data$GDC_FILTER), ]
+all_patients <- unique(maf_data$Tumor_Sample_Barcode)
+
+maf_filtered <- maf_data[maf_data$Variant_Classification %in% relevant_mutations, ]
 
 nrow(maf_filtered)
 
 table(maf_filtered$Variant_Classification)
-
-table(maf_filtered$GDC_FILTER)
 ```
 
 In an Oncoprint theres only one mutation per gene per patient represented while in the MAF data frame a patient can have multiple mutations in one gene. Therefore we have to decide which mutation is more important. Severity was assesed by how much the protein function is impaired according to the IMPACT column: 
@@ -59,11 +59,16 @@ The oncoprint depicts one row per gene, one column per patient. At the moment, t
 
 ```{r}
 oncoprint_genes <- unique(maf_filtered$Hugo_Symbol)
-oncoprint_patients <- unique(maf_filtered$Tumor_Sample_Barcode)
+oncoprint_patients <- all_patients
 
-oncoprint_matrix <- tapply(maf_filtered$Variant_Classification, list(maf_filtered$Hugo_Symbol, maf_filtered$Tumor_Sample_Barcode), FUN = function(x) x[1])
+oncoprint_matrix <- matrix("None", nrow = length(top20_mutationfrequency), ncol = length(all_patients), dimnames = list(top20_mutationfrequency, all_patients))
 
-oncoprint_matrix[is.na(oncoprint_matrix)] <- "None"
+for (i in seq_len(nrow(maf_filtered))) {
+  g <- maf_filtered$Hugo_Symbol[i]
+  p <- maf_filtered$Tumor_Sample_Barcode[i]
+  oncoprint_matrix[g, p] <- maf_filtered$Variant_Classification[i]
+}
+
 dim(oncoprint_matrix)
 oncoprint_matrix
 ```
@@ -78,9 +83,15 @@ mf_oncoprint <- rowSums(oncoprint_matrix != "None")
 mf_oncoprint_sorted <- sort(mf_oncoprint, decreasing=TRUE)
 mf_oncoprint_sorted
 
-oncoprint_matrix <- oncoprint_matrix[names(mf_oncoprint_sorted), names(tmb_oncoprint_sorted)]
+oncoprint_binary <- oncoprint_matrix != "None"
 
-oncoprint_matrix
+col_order <- do.call(order, c(lapply(rownames(oncoprint_binary), function(g) -as.numeric(oncoprint_binary[g, ]))))
+
+waterfall_patient_order <- colnames(oncoprint_matrix)[col_order]
+
+oncoprint_matrix <- oncoprint_matrix[names(mf_oncoprint_sorted), col_order]
+
+
 dim(oncoprint_matrix)
 ```
 
@@ -94,7 +105,7 @@ nrow(oncoprint_long)
 
 oncoprint_long$Gene <- factor(oncoprint_long$Gene, levels = rev(names(mf_oncoprint_sorted)))
 
-oncoprint_long$Patient <- factor(oncoprint_long$Patient, levels = names(tmb_oncoprint_sorted))
+oncoprint_long$Patient <- factor(oncoprint_long$Patient, levels = waterfall_patient_order)
 
 oncoprint_colors <- c(
   "Missense_Mutation"  = "#E24B4A",
@@ -106,9 +117,70 @@ oncoprint_colors <- c(
   "In_Frame_Ins"       = "#90EE90",
   "None"               = "#D3D3D3")
 
-freq_labels <- paste0(round(rev(mf_oncoprint_sorted) / 177 * 100, 1), "%")
+freq_labels <- paste0(round(rev(mf_oncoprint_sorted) / length(all_patients) * 100, 1), "%")
 
-ggplot(oncoprint_long, aes(x = Patient, y = Gene, fill = Mutation_Type)) + geom_tile(color = "white", linewidth = 0.3) + scale_fill_manual(values = oncoprint_colors) + theme_minimal() + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid = element_blank()) + labs(title = "TCGA-ESCA SNV Oncoprint", x = "Patients (n=177)", y = "Gene", fill = "Mutation Type") + scale_y_discrete(sec.axis = dup_axis(name = NULL, labels = freq_labels))
+tmb_df <- data.frame(Patient = factor(colnames(oncoprint_matrix), levels = colnames(oncoprint_matrix)), TMB = as.numeric(tmb_oncoprint[colnames(oncoprint_matrix)]))
+
+tmb_plot <- ggplot(tmb_df, aes(x = Patient, y = TMB)) +
+  geom_bar(stat = "identity", fill = "#2E8B57", width = 0.8) +
+  theme_classic() +
+  theme(
+    axis.text.x  = element_blank(),
+    axis.ticks.x = element_blank(),
+    axis.title.x = element_blank(),
+    axis.line.x  = element_blank(),
+    plot.margin  = margin(5, 5, 0, 5)
+  ) +
+  labs(y = "TMB")
+
+sample_df <- data.frame(
+  Gene  = factor(names(mf_oncoprint_sorted), levels = rev(names(mf_oncoprint_sorted))),
+  Count = as.numeric(mf_oncoprint_sorted)
+)
+
+sample_bar <- ggplot(sample_df, aes(x = Count, y = Gene)) +
+  geom_bar(stat = "identity", fill = "#2E8B57") +
+  theme_classic() +
+  theme(
+    axis.text.y  = element_blank(),
+    axis.ticks.y = element_blank(),
+    axis.title.y = element_blank()
+  ) +
+  labs(x = "No. of samples")
+
+oncoprint_plot <- ggplot(oncoprint_long, aes(x = Patient, y = Gene)) +
+  geom_tile(fill = "#EBEBEB", color = "white", linewidth = 0.3) +
+  geom_tile(
+    data = oncoprint_long[oncoprint_long$Mutation_Type != "None", ],
+    aes(fill = Mutation_Type),
+    width = 0.6, height = 0.8
+  ) +
+  scale_fill_manual(values = oncoprint_colors) +
+  theme_classic() +
+  theme(
+    axis.text.x     = element_blank(),
+    axis.ticks.x    = element_blank(),
+    axis.text.y     = element_text(face = "italic", size = 9),
+    panel.grid      = element_blank(),
+    legend.position = "bottom",
+    plot.title      = element_text(hjust = 0.5, face = "bold"),
+    plot.margin     = margin(0, 5, 5, 5)
+  ) +
+  labs(
+    title = "TCGA-ESCA SNV Oncoprint",
+    x    = paste0("Patients (n=", length(all_patients), ")"),
+    y    = "Gene",
+    fill = "Mutation Type"
+  ) +
+  scale_y_discrete(
+    sec.axis = dup_axis(name = NULL, labels = freq_labels)
+  )
+
+library(patchwork)
+
+empty <- ggplot() + theme_void()
+
+tmb_plot / (oncoprint_plot | sample_bar) + plot_layout(heights = c(1, 4), widths = c(4, 1), guides = "collect") & theme(legend.position = "bottom")
 
 ```
 
@@ -130,9 +202,9 @@ for(i in 1:(length(genes)-1)) {
       only_i <- sum(mutated_i & !mutated_j)
       only_j <- sum(!mutated_i & mutated_j)
       neither <- sum(!mutated_i & !mutated_j)
-      continency_table <- matrix(c(both, only_i, only_j, neither), nrow = 2)
+      contingency_table <- matrix(c(both, only_i, only_j, neither), nrow = 2)
       
-      fisher_result <- fisher.test(continency_table)
+      fisher_result <- fisher.test(contingency_table)
       
       gene1_vec <- c(gene1_vec, genes[i])
       gene2_vec <- c(gene2_vec, genes[j])
@@ -144,7 +216,7 @@ for(i in 1:(length(genes)-1)) {
 fisher_summary <- data.frame(gene1 = gene1_vec, gene2 = gene2_vec, p_value = pvalue_vec, odds_ratio = odds_vec)
 
 fisher_summary$p_adjusted <- p.adjust(fisher_summary$p_value, method = "BH")
-significant_fisher_results <- fisher_summary[fisher_summary$p_adjusted < 0.05, ]
+significant_fisher_results <- fisher_summary[fisher_summary$p_value < 0.05, ]
 significant_fisher_results
 
 mutual_exclusive <- significant_fisher_results[significant_fisher_results$odds_ratio < 1, ]
@@ -153,5 +225,8 @@ co_occurring <- significant_fisher_results[significant_fisher_results$odds_ratio
 
 nrow(significant_fisher_results)
 head(significant_fisher_results)
+mutual_exclusive
+co_occurring
 ```
+
 
