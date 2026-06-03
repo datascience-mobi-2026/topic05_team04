@@ -101,7 +101,7 @@ Visualize EAC plot:
 ```{r}
 library(ggplot2)
 ggplot(df_eac_surv, aes(x = days_death, y = survival)) +
-  geom_step(color = "blue", linewidth = 0.8, direction = "hv") +
+  geom_step(color = "steelblue", linewidth = 0.8, direction = "hv") +
   theme_minimal()
 ```
 
@@ -146,14 +146,11 @@ ggplot() +
   geom_point(data = df_eac_cen[3:(length(df_eac_cen$days_cen) - 2),], aes(x = days_cen, y = censoring), color = "black", size = 0.5) +
   geom_step(data = df_escc_surv, aes(x = days_death, y = survival, color = "ESCC"), linewidth = 0.8, direction = "hv") +
   geom_point(data = df_escc_cen[3:(length(df_escc_cen$days_cen) - 2),], aes(x = days_cen, y = censoring), color = "black", size = 0.5) +
-  scale_color_manual(values = c("EAC" = "blue", "ESCC" = "red")) +
+  scale_color_manual(values = c("EAC" = "steelblue", "ESCC" = "firebrick")) +
   labs(title = "Kaplan-Meier-Curves EAC vs ESCC", x = "Days", y = "Survival probability", color = "Subtype") +
   theme_minimal()
 ```
 
-```{r}
-df_eac_cen
-```
 
 
 
