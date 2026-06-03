@@ -89,7 +89,7 @@ top_bottom_ac_total <- c(top20_ac_total, bottom20_ac_total)
 df_loadings_pc1_ac_total <- data.frame(gene = names(top_bottom_ac_total), loading = top_bottom_ac_total)
 
 ggplot(df_loadings_pc1_ac_total, aes(x = reorder(gene, loading), y = loading)) +
-  geom_bar(stat = "identity", fill = "lightblue") +
+  geom_bar(stat = "identity", fill = "steelblue") +
   coord_flip() +
   labs(title = "Top PC1 Loadings – EAC", x = "Gene", y = "Loading") +
   theme_minimal()
@@ -144,9 +144,9 @@ ggplot(top20_ttest, aes(x = reorder(gene_name, -log10(p_value)),
                   fill = direction)) +
   geom_bar(stat = "identity", alpha = 0.8) +
   geom_hline(yintercept = -log10(0.05), 
-             linetype = "dashed", color = "red") +
-  scale_fill_manual(values = c("Upregulated"   = "#E05A4E",
-                               "Downregulated" = "#4A90D9")) +
+             linetype = "dashed", color = "firebrick") +
+  scale_fill_manual(values = c("Upregulated"   = "firebrick",
+                               "Downregulated" = "steelblue")) +
   coord_flip() +
   labs(
     title = "Top 20 Differentially Expressed Genes",
@@ -165,7 +165,7 @@ genes_with_labels <- c("MMP3", "LIPF", "CXCL1", "CDCA3", "MMP3", "MT1M")
 labels_indexes <- which(results_ttest$gene_name %in% genes_with_labels)
 
 plot(results_ttest$log_fold_change, -log10(results_ttest$p_value),
-     col = ifelse(results_ttest$log_fold_change > 1 & -log10(results_ttest$p_value) > -log10(0.05), "#E05A4E", ifelse(results_ttest$log_fold_change < -1 & -log10(results_ttest$p_value) > -log10(0.05), "#4A90D9", "gray")),
+     col = ifelse(results_ttest$log_fold_change > 1 & -log10(results_ttest$p_value) > -log10(0.05), "firebrick", ifelse(results_ttest$log_fold_change < -1 & -log10(results_ttest$p_value) > -log10(0.05), "steelblue", "gray")),
      pch = 19, cex = 0.3,
      xlim = c(-max_lfc, max_lfc),
      ylim = c(0, 8),
@@ -207,8 +207,8 @@ checkpoint_df <- data.frame(
 
 ggplot(checkpoint_df, aes(x = gene, y = expression, fill = group)) +
   geom_boxplot(alpha = 0.8) +
-  scale_fill_manual(values = c("Tumor"   = "#E05A4E",
-                               "Healthy" = "#4A90D9")) +
+  scale_fill_manual(values = c("Tumor"   = "firebrick",
+                               "Healthy" = "steelblue")) +
   labs(title = "Checkpoint Expression: Tumor vs. Healthy",
        x = "", y = "log2(TPM + 1)") +
   theme_minimal() +
@@ -231,8 +231,8 @@ ctla4_df <- data.frame(
 
 ggplot(ctla4_df, aes(x = patient, y = expression, fill = group)) +
   geom_bar(stat = "identity", position = "dodge") +
-  scale_fill_manual(values = c("Tumor Tissue"   = "#E05A4E",
-                               "Healthy Tissue" = "#4A90D9")) +
+  scale_fill_manual(values = c("Tumor Tissue"   = "firebrick",
+                               "Healthy Tissue" = "steelblue")) +
   labs(title = "CTLA4 Expression: Tumor vs. Healthy",
        x = "Patient", y = "Expression Level") +
   theme_minimal() +
@@ -249,7 +249,7 @@ ctla4_expr_healthy <- log2(tpm_healthy[ctla4_id, ] + 1)
 t.test(ctla4_expr_tumor, ctla4_expr_healthy, paired = TRUE)
 
 stripchart(list(Healthy = ctla4_expr_healthy, Tumor = ctla4_expr_tumor),
-           vertical = TRUE, pch = 19, col = c("#4A90D9", "#E05A4E"),
+           vertical = TRUE, pch = 19, col = c("steelblue", "firebrick"),
            main = "CTLA4 Expression: Tumor vs. Healthy",
            ylab = "log2(TPM + 1)")
 ```
@@ -262,7 +262,7 @@ p_vals_checkpoint <- sapply(rownames(checkpoint_tumor), function(g) {
 })
 
 barplot(-log10(p_vals_checkpoint),
-        col = ifelse(p_vals_checkpoint < 0.05, "#E05A4E", "grey"),
+        col = ifelse(p_vals_checkpoint < 0.05, "steelblue", "firebrick"),
         las = 2,
         ylab = "-log10(p-value)",
         main = "Checkpoint Genes: ESCC vs. EAC")
