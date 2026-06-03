@@ -1,0 +1,56 @@
+---
+title: "ExtraCodeKM"
+output: html_document
+---
+
+
+```{r}
+colData(data_se)$'paper_Histological Type'[colData(data_se)$tissue_type == "Tumor"]
+```
+
+```{r}
+colnames(colData(data_se))
+colData(data_se)$sample_type
+```
+
+```{r}
+head(colData(data_se))
+```
+
+
+Different subgroup definitions:
+```{r}
+group1 <- which(tumor_metadata$'paper_Pathologic stage' %in% c("Ia", "IA", "IB", "IIa",  "IIA",  "IIb",  "IIB"))
+group2 <- which(tumor_metadata$'paper_Pathologic stage' %in% c("iIIA", "IIIa", "IIIA", "IIIb", "IIIB", "IIIc", "IIIC", "IV"))
+group1_name <- "II or lower"
+group2_name <- "III or higher"
+group_category <- "Stage"
+
+group1 <- which(tumor_metadata$'paper_Tobacco Smoking History' %in% c("Lifelong_Non-smoker"))
+group2 <- which(tumor_metadata$'paper_Tobacco Smoking History' %in% c("Current_reformed_smoker_for_<_or_=_15_years", "Current_reformed_smoker_for_>_15_years", "Current_smoker"))
+group1_name <- "Non-smoker"
+group2_name <- "Smoker"
+group_category <- " "
+
+group1 <- which(tumor_metadata$'paper_TP53 mutation' == 0)
+group2 <- which(tumor_metadata$'paper_TP53 mutation' == 1)
+group1_name <- "TP53 normal"
+group2_name <- "TP53 mutated"
+group_category <- " "
+
+group1 <- which(tumor_metadata$'paper_ERBB2 Amplified' == 0)
+group2 <- which(tumor_metadata$'paper_ERBB2 Amplified' == 1)
+group1_name <- "ERBB2 normal"
+group2_name <- "ERBB2 amplified"
+group_category <- " "
+```
+
+```{r}
+table(tumor_metadata$'paper_Tobacco Smoking History')
+```
+```{r}
+table(tumor_metadata$'paper_Residual tumor')
+```
+
+
+
