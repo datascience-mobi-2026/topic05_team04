@@ -13,9 +13,6 @@ colnames(colData(data_se))
 colData(data_se)$sample_type
 ```
 
-```{r}
-head(colData(data_se))
-```
 
 
 Different subgroup definitions:
@@ -30,19 +27,25 @@ group1 <- which(tumor_metadata$'paper_Tobacco Smoking History' %in% c("Lifelong_
 group2 <- which(tumor_metadata$'paper_Tobacco Smoking History' %in% c("Current_reformed_smoker_for_<_or_=_15_years", "Current_reformed_smoker_for_>_15_years", "Current_smoker"))
 group1_name <- "Non-smoker"
 group2_name <- "Smoker"
-group_category <- " "
+group_category <- "Smoking behavior"
 
 group1 <- which(tumor_metadata$'paper_TP53 mutation' == 0)
 group2 <- which(tumor_metadata$'paper_TP53 mutation' == 1)
 group1_name <- "TP53 normal"
 group2_name <- "TP53 mutated"
-group_category <- " "
+group_category <- "TP53 mutation"
 
 group1 <- which(tumor_metadata$'paper_ERBB2 Amplified' == 0)
 group2 <- which(tumor_metadata$'paper_ERBB2 Amplified' == 1)
 group1_name <- "ERBB2 normal"
 group2_name <- "ERBB2 amplified"
-group_category <- " "
+group_category <- "ERBB2 amplification"
+
+group1 <- which(tumor_metadata$'paper_Residual tumor' == "R0")
+group2 <- which(tumor_metadata$'paper_Residual tumor' %in% c("R1", "R2", "RX"))
+group1_name <- "No tumor left"
+group2_name <- "Tumor left"
+group_category <- "State after surgery"
 ```
 
 ```{r}
