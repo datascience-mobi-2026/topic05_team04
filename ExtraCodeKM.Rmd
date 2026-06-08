@@ -46,6 +46,12 @@ group2 <- which(tumor_metadata$'paper_Residual tumor' %in% c("R1", "R2", "RX"))
 group1_name <- "No tumor left"
 group2_name <- "Tumor left"
 group_category <- "State after surgery"
+
+group1 <- which(tumor_metadata$`paper_Reflux history` == "YES")
+group2 <-  which(tumor_metadata$`paper_Reflux history` == "NO")
+group1_name <- "Yes"
+group2_name <- "No"
+group_category <- "Reflux history"
 ```
 
 ```{r}
@@ -55,5 +61,117 @@ table(tumor_metadata$'paper_Tobacco Smoking History')
 table(tumor_metadata$'paper_Residual tumor')
 ```
 
+```{r}
+ggplot(df_log_rank_genes, aes(x = genes, y = pvalue, fill = pvalue < 0.05)) +
+  geom_bar(stat = "identity", width = 0.7) + 
+  scale_fill_manual(values = c("TRUE" = "firebrick", "FALSE" = "steelblue")) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1),
+    plot.title = element_text(face = "bold", size = 14)) +
+  labs(title = "Variable genes: impact significance on survival")
+```
 
+```{r}
+df_log_rank_allgenes$p_adj <- p.adjust(df_log_rank_allgenes$pvalue, method = "BH")
+df_sorted <- df_log_rank_allgenes[order(df_log_rank_allgenes$pvalue), ]
+df_top40 <- head(df_sorted, 40)
+df_top40$genes <- factor(df_top40$genes, levels = df_top40$genes)
 
+ggplot(df_top40, aes(x = genes, y = pvalue, fill = pvalue < 0.05)) +
+  geom_bar(stat = "identity", width = 0.7) +
+  scale_fill_manual(values = c("TRUE" = "firebrick", "FALSE" = "steelblue")) +
+  theme_minimal() +
+  labs(x = "Gene", y = "p-Wert") +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1, face = "bold", size = 9)
+  )
+```
+
+Only log rank test for 45 most variably expressed genes:
+```{r}
+genes_ids <- rownames(tpm_matrix)
+genes_names <- lapply(genes_ids, function (x) rowData(data_se)$gene_name[rowData(data_se)$gene_id == x])
+metallo_genes <- which(substr(genes_names, 1, 3) == "MMP")
+metallo_genes
+log_rank_genes_pvalue <- list()
+log_rank_genes <- list()
+for (h in metallo_genes) { 
+inv_gene <- h
+
+inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
+group1 <- which(tpm_tumor[inv_gene_id,] > median(tpm_tumor[inv_gene_id,]))
+group2 <- which(tpm_tumor[inv_gene_id,] < median(tpm_tumor[inv_gene_id,]))
+group1_name <- "High"
+group2_name <- "Low"
+group_category <- paste0(inv_gene, " Expression")
+  
+
+days_to_death1 <- days_to_death[group1]
+days_to_death2 <- days_to_death[group2]
+last_known <- tumor_metadata$'paper_Days to last known alive'
+last_known_alive <- last_known[vital_status == "Alive"]
+
+lk_al1 <- last_known_alive[group1[vital_status == "Alive"]]
+lk_al2 <- last_known_alive[group2[vital_status == "Alive"]]
+
+ddd_clean1<- days_to_death1[is.na(days_to_death1) == "FALSE"]
+ddd_clean2 <- days_to_death2[is.na(days_to_death2) == "FALSE"]
+lk_al_clean1 <- lk_al1[is.na(lk_al1) == "FALSE"]
+lk_al_clean2 <- lk_al2[is.na(lk_al2) == "FALSE"]
+lk_al_sorted1 <- sort(lk_al_clean1)
+lk_al_sorted2 <- sort(lk_al_clean2)
+
+events1 <- c(ddd_clean1, lk_al_clean1)
+events_ordered1 <- sort(events1)
+events_clean1 <- unique(events_ordered1)
+ddd_ordered1 <- sort(ddd_clean1)
+events2 <- c(ddd_clean2, lk_al_clean2)
+events_ordered2 <- sort(events2)
+events_clean2 <- unique(events_ordered2)
+ddd_ordered2 <- sort(ddd_clean2)
+observed1 <- 0
+expected1 <- 0
+variance  <- 0
+at_risk1  <- length(group1)
+at_risk2  <- length(group2)
+events_all <- sort(unique(c(events_clean1, events_clean2)))
+for (i in events_all) {
+  dead1    <- sum(ddd_ordered1 == i)
+  dead2    <- sum(ddd_ordered2 == i)
+  dead_all <- dead1 + dead2
+  cen1     <- sum(lk_al_clean1 == i)
+  cen2     <- sum(lk_al_clean2 == i)
+  at_risk_all <- at_risk1 + at_risk2
+
+  if (dead_all > 0) {
+    observed1 <- observed1 + dead1
+    expected1 <- expected1 + (dead_all * (at_risk1 / at_risk_all))
+    if (at_risk_all > 1) {
+      variance <- variance + (dead_all * (at_risk1/at_risk_all) * 
+                              (at_risk2/at_risk_all) * 
+                              (at_risk_all - dead_all) / (at_risk_all - 1))
+    }
+  }
+  at_risk1 <- at_risk1 - dead1 - cen1
+  at_risk2 <- at_risk2 - dead2 - cen2
+}
+
+stat1   <- (observed1 - expected1)^2 / variance
+p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
+
+log_rank_genes[[length(log_rank_genes) + 1]] <- h
+log_rank_genes_pvalue[[length(log_rank_genes_pvalue) + 1]] <- p_value
+
+}
+df_log_rank_genes <- data.frame(genes = unlist(log_rank_genes), pvalue = unlist(log_rank_genes_pvalue))
+
+ggplot(df_log_rank_genes, aes(x = genes, y = pvalue, fill = pvalue < 0.05)) +
+  geom_bar(stat = "identity", width = 0.7) + 
+  scale_fill_manual(values = c("TRUE" = "firebrick", "FALSE" = "steelblue")) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1),
+    plot.title = element_text(face = "bold", size = 14)) +
+  labs(title = "Variable genes: impact significance on survival")
+```

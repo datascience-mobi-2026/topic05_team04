@@ -176,4 +176,7 @@ group2 <- which(!tumor_patient_ids %in% mutated_patients)
 group1
 group2
 ```
+```{r}
+head(maf_data)
+```
 

@@ -10,11 +10,11 @@ tumor_metadata <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
 vital_status <- tumor_metadata$vital_status
 days_to_death <- tumor_metadata$days_to_death
 
-group1 <- which(tumor_metadata$'paper_Tobacco Smoking History' %in% c("Lifelong_Non-smoker"))
-group2 <- which(tumor_metadata$'paper_Tobacco Smoking History' %in% c("Current_reformed_smoker_for_<_or_=_15_years", "Current_reformed_smoker_for_>_15_years", "Current_smoker"))
-group1_name <- "Non-smoker"
-group2_name <- "Smoker"
-group_category <- "Smoking behavior"
+group1 <- which(tumor_metadata$age_at_index < median(tumor_metadata$age_at_index))
+group2 <- which(tumor_metadata$age_at_index >= median(tumor_metadata$age_at_index))
+group1_name <- "Young"
+group2_name <- "Old"
+group_category <- "Age"
   
 
 days_to_death1 <- days_to_death[group1]
@@ -152,6 +152,23 @@ ggplot() +
   theme_minimal()
 ```
 
+```{r}
+tumor_metadata_df <- as.data.frame(tumor_metadata)
+
+tables_met <- lapply(colnames(tumor_metadata_df), function(col) {
+  tryCatch(
+    table(tumor_metadata_df[[col]]),
+    error = function(e) NULL
+  )
+})
+names(tables_met) <- colnames(tumor_metadata_df)
+
+# NULLs rausfiltern
+tables_met <- tables_met[!sapply(tables_met, is.null)]
+
+# Anschauen
+tables_met
+```
 
 
 

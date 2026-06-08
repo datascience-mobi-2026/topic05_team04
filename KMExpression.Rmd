@@ -394,11 +394,11 @@ print(km_gene_group(family_genes, family_name))
 
 ________________________________________________
 
-Only Log Rank test for most variably expressed genes:
+Only Log Rank test for 1000 most variably expressed genes:
 ```{r}
 tpm_sd <- apply(tpm_tumor_coding, 1, sd)
 tpm_sd_ordered <- sort(tpm_sd, decreasing = TRUE)
-tpm_sd_top1000 <- tpm_sd_ordered[1:100]
+tpm_sd_top1000 <- tpm_sd_ordered[1:1000]
 genes_ids <- names(tpm_sd_top1000)
 
 log_rank_genes_pvalue <- list()
@@ -417,7 +417,7 @@ for (h in genes_ids) {
   tryCatch({
   log_rank_genes_pvalue[[length(log_rank_genes_pvalue) + 1]] <- km_gene_logrank(nameofgene)
 }, error = function(e) {
-  cat("Fehler bei Gen:", nameofgene, "\n")
+  cat("Error for Gene:", nameofgene, "\n")
   cat("Error:", conditionMessage(e), "\n")
   log_rank_genes_pvalue[[length(log_rank_genes_pvalue) + 1]] <<- NA
 })
@@ -426,6 +426,30 @@ df_log_rank_genes <- data.frame(genes = unlist(log_rank_genes), pvalue = unlist(
 df_log_rank_genes$p_adj <- p.adjust(df_log_rank_genes$pvalue, method = "BH")
 df_logrank_allgenes_sorted <- df_log_rank_genes[order(df_log_rank_genes$p_adj, decreasing = FALSE),]
 df_logrank_allgenes_sorted
+```
+--> No significat genes can be identified via broad analysis because of FDR correction.
+
+Check model using survminer:
+```{r}
+library(survival)
+library(survminer)
+
+inv_gene <- "B2M"
+inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
+
+expr <- tpm_tumor[inv_gene_id, ]
+group <- ifelse(expr > median(expr), "High", "Low")
+
+surv_time <- ifelse(!is.na(days_to_death), days_to_death,
+                    tumor_metadata$`paper_Days to last known alive`)
+event <- ifelse(vital_status == "Dead", 1, 0)
+
+df <- data.frame(time = surv_time, event = event, group = group)
+df <- df[!is.na(df$time), ]
+
+fit <- survfit(Surv(time, event) ~ group, data = df)
+ggsurvplot(fit, data = df, pval = TRUE, conf.int = TRUE,
+           title = paste("Kaplan-Meier –", inv_gene))
 ```
 
 
