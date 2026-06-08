@@ -188,9 +188,9 @@ results_ttest[order(results_ttest$score, decreasing = TRUE), ]
 max(results_ttest$p_value)
 ```
 
-Checkpoint-inhibitor genes:
+Checkpoint-inhibitor ligands:
 ```{r}
-checkpoint_genes <- c("CD274","PDCD1", "CTLA4", "LAG3","HAVCR2","TIGIT","PDCD1LG2")
+checkpoint_genes <- c("CD274", "CD276", "IDO1", "PDCD1LG2", "CD80", "CD86")
 
 checkpoint_gene_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name %in% checkpoint_genes]
 tpm_checkpoint <- tpm_matrix[checkpoint_gene_id, c(tumor_samples_matched, healthy_samples_sorted)]
@@ -209,7 +209,7 @@ ggplot(checkpoint_df, aes(x = gene, y = expression, fill = group)) +
   geom_boxplot(alpha = 0.8) +
   scale_fill_manual(values = c("Tumor"   = "firebrick",
                                "Healthy" = "steelblue")) +
-  labs(title = "Checkpoint Expression: Tumor vs. Healthy",
+  labs(title = "Checkpoint-Ligand Expression: Tumor vs. Healthy",
        x = "", y = "log2(TPM + 1)") +
   theme_minimal() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
@@ -217,40 +217,40 @@ ggplot(checkpoint_df, aes(x = gene, y = expression, fill = group)) +
 Almost all checkpoint genes show upregulation in tumor compared to healthy samples. However, this can be the case for many genes, so significance testing is required.
 Among the checkpoint genes, CTL4 is particularly upregulated in tumor cells. The expression level for both tissue types can be visualized for all patients with matched healthy samples. A plot like this could guide therapy decisions for using checkpoint inhibitors based on each cancer.
 
-Visualize expression in healthy vs. tumor tissue for CTLA4:
+Visualize expression in healthy vs. tumor tissue for PD-L1:
 ```{r}
-ctla4_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "CTLA4"]
+pdl1_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "CD274"]
 patient_ids <- substr(colnames(tpm_tumor_matched), 1, 12)
 
-ctla4_df <- data.frame(
+pdl1_df <- data.frame(
   patient    = rep(patient_ids, 2),
   group      = c(rep("Tumor Tissue", length(tumor_samples_matched)),
                  rep("Healthy Tissue", length(healthy_samples_sorted))),
-  expression = c(tpm_tumor_matched[ctla4_id, ], tpm_healthy[ctla4_id, ]) 
+  expression = c(tpm_tumor_matched[pdl1_id, ], tpm_healthy[pdl1_id, ]) 
 )
 
-ggplot(ctla4_df, aes(x = patient, y = expression, fill = group)) +
+ggplot(pdl1_df, aes(x = patient, y = expression, fill = group)) +
   geom_bar(stat = "identity", position = "dodge") +
   scale_fill_manual(values = c("Tumor Tissue"   = "firebrick",
                                "Healthy Tissue" = "steelblue")) +
-  labs(title = "CTLA4 Expression: Tumor vs. Healthy",
+  labs(title = "PD-L1 Expression: Tumor vs. Healthy",
        x = "Patient", y = "Expression Level") +
   theme_minimal() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
-Except for patient TCGA-V5-A7RE, all patients show a significantly higher expression of CTLA4 on tumor cells. This suggests, that checkpoint inhibitor drugs against CTLA4 such as Ipilimumab might be useful for many patients.
+Except for three patients, the samples show a significantly higher expression of PD-L1 on tumor cells. This suggests, that checkpoint inhibitor drugs against PD-L1 such as Nivolumab might be useful for these patients.
 
 
-Significance-Test for CTLA4:
+Significance-Test for PD-L1:
 ```{r}
-ctla4_expr_tumor   <- log2(tpm_tumor_matched[ctla4_id, ] + 1)
-ctla4_expr_healthy <- log2(tpm_healthy[ctla4_id, ] + 1)
+pdl1_expr_tumor   <- log2(tpm_tumor_matched[pdl1_id, ] + 1)
+pdl1_expr_healthy <- log2(tpm_healthy[pdl1_id, ] + 1)
 
-t.test(ctla4_expr_tumor, ctla4_expr_healthy, paired = TRUE)
+t.test(pdl1_expr_tumor, pdl1_expr_healthy, paired = TRUE)
 
-stripchart(list(Healthy = ctla4_expr_healthy, Tumor = ctla4_expr_tumor),
+stripchart(list(Healthy = pdl1_expr_healthy, Tumor = pdl1_expr_tumor),
            vertical = TRUE, pch = 19, col = c("steelblue", "firebrick"),
-           main = "CTLA4 Expression: Tumor vs. Healthy",
+           main = "PD-L1 Expression: Tumor vs. Healthy",
            ylab = "log2(TPM + 1)")
 ```
 
