@@ -6,6 +6,7 @@ output: html_document
 Only include protein coding genes:
 ```{r}
 gene_type <- rowData(data_se)$gene_type
+gene_name <- rowData(data_se)$gene_name
 tpm_coding <- tpm_matrix[gene_type == "protein_coding", ]
 ```
 
@@ -25,7 +26,6 @@ tpm_filtered <- tpm_log[ ,colData(data_se)$tissue_type == "Tumor"]
 dim(tpm_filtered)
 ```
 
-
 Perform PCA:
 ```{r}
 pca_result <- prcomp(t(tpm_filtered), center = TRUE, scale. = FALSE)
@@ -42,7 +42,7 @@ pca_df <- as.data.frame(pca_result$x[, 1:2])
 variance <- summary(pca_result)$importance[2, 1:2] * 100
 
 ggplot(pca_df, aes(x = PC1, y = PC2)) +
-  geom_point(color = "lightblue") +
+  geom_point(color = "steelblue") +
   labs(
     title = "PCA – TCGA-ESCA Expression Data",
     x = paste0("PC1 (", round(variance[1], 1), "%)"),
@@ -58,6 +58,10 @@ pca_df$subtype <- metadata_tumor[, "paper_Histological Type"]
 
 ggplot(pca_df, aes(x = PC1, y = PC2, color = subtype)) +
   geom_point() +
+  scale_color_manual(
+    values = c(
+      "AC" = "firebrick",
+      "ESCC" = "steelblue")) +
   labs(
     title = "PCA – TCGA-ESCA Expression Data",
     x = paste0("PC1 (", round(variance[1], 1), "%)"),
@@ -77,7 +81,7 @@ plot(1:6, wss, type = "b", pch = 19,
      xlab = "Number of Clusters (k)",
      ylab = "Total WSS",
      main = "Elbow Method",
-     col = "lightblue")
+     col = "steelblue")
 ```
 --> optimal number: k = 2
 
@@ -88,8 +92,8 @@ kmeans_result <- kmeans(pca_result$x[, 1:2], centers = 2, nstart = 25)
 pca_df$cluster <- as.factor(kmeans_result$cluster)
 ggplot(pca_df, aes(x = PC1, y = PC2, color = cluster)) +
   geom_point() +
-  scale_color_manual(values = c("1" = "#00BFC4",  
-                                "2" = "#F8766D")) +
+  scale_color_manual(values = c("1" = "steelblue",  
+                                "2" = "firebrick")) +
   theme_minimal() +
   labs(title = "PCA with k-means Clustering (k=2)")
 ```
@@ -101,6 +105,8 @@ pca_df$gender <- metadata_tumor[, "gender"]
 
 ggplot(pca_df, aes(x = PC1, y = PC2, color = gender)) +
   geom_point() +
+  scale_color_manual(values = c("male" = "steelblue",  
+                                "female" = "firebrick")) +
   labs(
     title = "PCA – TCGA-ESCA Expression Data",
     x = paste0("PC1 (", round(variance[1], 1), "%)"),
@@ -117,6 +123,8 @@ variance <- summary(pca_result)$importance[2, 2:3] * 100
 pca_df_twothree$subtype <- metadata_tumor[, "paper_Histological Type"]
 ggplot(pca_df_twothree, aes(x = PC2, y = PC3, color = subtype)) +
   geom_point() +
+  scale_color_manual(values = c("AC" = "firebrick",  
+                                "ESCC" = "steelblue")) +
   labs(
     title = "PCA – TCGA-ESCA Expression Data",
     x = paste0("PC2 (", round(variance[1], 1), "%)"),
@@ -140,7 +148,7 @@ top_bottom <- c(top20, bottom20)
 df_loadings_pc1 <- data.frame(gene = names(top_bottom), loading = top_bottom)
 
 ggplot(df_loadings_pc1, aes(x = reorder(gene, loading), y = loading)) +
-  geom_bar(stat = "identity", fill = "lightblue") +
+  geom_bar(stat = "identity", fill = "steelblue") +
   coord_flip() +
   labs(title = "Top PC1 Loadings – TCGA-ESCA", x = "Gene", y = "Loading") +
   theme_minimal()
@@ -157,7 +165,7 @@ top_bottom_pc2 <- c(top20_pc2, bottom20_pc2)
 df_loadings_pc2 <- data.frame(gene = names(top_bottom_pc2), loading = top_bottom_pc2)
 
 ggplot(df_loadings_pc2, aes(x = reorder(gene, loading), y = loading)) +
-  geom_bar(stat = "identity", fill = "lightblue") +
+  geom_bar(stat = "identity", fill = "steelblue") +
   coord_flip() +
   labs(title = "Top PC1 Loadings – TCGA-ESCA", x = "Gene", y = "Loading") +
   theme_minimal()
@@ -178,7 +186,7 @@ pca_df_ac <- as.data.frame(pca_result_ac$x[, 1:2])
 variance <- summary(pca_result_ac)$importance[2, 1:2] * 100
 
 ggplot(pca_df_ac, aes(x = PC1, y = PC2)) +
-  geom_point(color = "lightblue") +
+  geom_point(color = "steelblue") +
   labs(
     title = "PCA – EAC Expression Data",
     x = paste0("PC1 (", round(variance[1], 1), "%)"),
@@ -199,7 +207,7 @@ top_bottom_ac <- c(top20_ac, bottom20_ac)
 df_loadings_pc1_ac <- data.frame(gene = names(top_bottom_ac), loading = top_bottom_ac)
 
 ggplot(df_loadings_pc1_ac, aes(x = reorder(gene, loading), y = loading)) +
-  geom_bar(stat = "identity", fill = "lightblue") +
+  geom_bar(stat = "identity", fill = "steelblue") +
   coord_flip() +
   labs(title = "Top PC1 Loadings – EAC", x = "Gene", y = "Loading") +
   theme_minimal()
@@ -219,7 +227,7 @@ pca_df_escc <- as.data.frame(pca_result_escc$x[, 1:2])
 variance <- summary(pca_result_escc)$importance[2, 1:2] * 100
 
 ggplot(pca_df_escc, aes(x = PC1, y = PC2)) +
-  geom_point(color = "lightblue") +
+  geom_point(color = "steelblue") +
   labs(
     title = "PCA – ESCC Expression Data",
     x = paste0("PC1 (", round(variance[1], 1), "%)"),
@@ -240,7 +248,7 @@ top_bottom_escc <- c(top20_escc, bottom20_escc)
 df_loadings_pc1_escc <- data.frame(gene = names(top_bottom_escc), loading = top_bottom_escc)
 
 ggplot(df_loadings_pc1_escc, aes(x = reorder(gene, loading), y = loading)) +
-  geom_bar(stat = "identity", fill = "lightblue") +
+  geom_bar(stat = "identity", fill = "steelblue") +
   coord_flip() +
   labs(title = "Top PC1 Loadings – ESCC", x = "Gene", y = "Loading") +
   theme_minimal()
@@ -275,8 +283,8 @@ ggplot(sil_df, aes(x = k, y = score, color = group)) +
   geom_line(linewidth = 1) +
   geom_point(size = 3) +
   scale_color_manual(values = c("Tumor" = "#8B5CF6",
-                                "ESCC only"   = "#00BFC4",
-                                "EAC only"    = "#F8766D")) +
+                                "ESCC only"   = "steelblue",
+                                "EAC only"    = "firebrick")) +
   labs(
     title = "Silhouette Scores: Tumor vs. ESCC vs. EAC",
     x     = "Number of Clusters (k)",
