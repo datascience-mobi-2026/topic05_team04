@@ -40,9 +40,15 @@ rownames(pca_result_total$rotation) <- gene_names[rownames(pca_result_total$rota
 Visualize PCA:
 ```{r}
 library(ggplot2)
-pca_df_total$sample <- colData(data_se)$sample_type
+pca_df_total <- as.data.frame(pca_result_total$x[, 1:2])
+pca_df_total$sample <- colData(data_se)$tissue_type
+variance <- summary(pca_result_total)$importance[2, 1:2] * 100
 ggplot(pca_df_total, aes(x = PC1, y = PC2, color = sample)) +
   geom_point() +
+  scale_color_manual(
+    values = c(
+      "Tumor" = "firebrick",
+      "Normal" = "steelblue")) +
   labs(
     title = "PCA – TCGA-ESCA Expression Data",
     x = paste0("PC1 (", round(variance[1], 1), "%)"),
@@ -64,10 +70,14 @@ rownames(pca_result_ac_total$rotation) <- gene_names[rownames(pca_result_ac_tota
 
 pca_df_ac_total <- as.data.frame(pca_result_ac_total$x[, 1:2])
 variance <- summary(pca_result_ac_total)$importance[2, 1:2] * 100
-pca_df_ac_total$sample <- colData(data_se)$sample_type[eac_with_healthy]
+pca_df_ac_total$sample <- colData(data_se)$tissue_type[eac_with_healthy]
 
 ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = sample)) +
   geom_point() +
+    scale_color_manual(
+    values = c(
+      "Tumor" = "firebrick",
+      "Normal" = "steelblue")) +
   labs(
     title = "PCA – EAC Expression Data",
     x = paste0("PC1 (", round(variance[1], 1), "%)"),
@@ -256,20 +266,26 @@ stripchart(list(Healthy = pdl1_expr_healthy, Tumor = pdl1_expr_tumor),
 
 Significance test for ESCC and EAC:
 ```{r}
-p_vals_checkpoint <- sapply(rownames(checkpoint_tumor), function(g) {
-  t.test(log2(tpm_matrix[checkpoint_gene_id[rownames(checkpoint_tumor) == g], escc_samples] + 1),
-         log2(tpm_matrix[checkpoint_gene_id[rownames(checkpoint_tumor) == g], eac_samples] + 1))$p.value
-})
+tumor_indexes <- which(colData(data_se)$tissue_type == "Tumor")
+escc_barcodes <- rownames(colData(data_se))[tumor_indexes][colData(data_se)$'paper_Histological Type'[tumor_indexes] == "ESCC"]
+eac_barcodes <- rownames(colData(data_se))[tumor_idx][colData(data_se)$'paper_Histological Type'[tumor_idx] == "AC"]
+
+p_vals_checkpoint <- sapply(checkpoint_gene_id, function(g) {
+  x <- log2(tpm_matrix[g, colnames(tpm_matrix) %in% escc_barcodes] + 1)
+  y <- log2(tpm_matrix[g, colnames(tpm_matrix) %in% eac_barcodes] + 1)
+  if (length(x) < 2 || length(y) < 2) return(NA_real_)
+  tryCatch(t.test(x, y)$p.value, error = function(e) NA_real_)})
+
+names(p_vals_checkpoint) <- rowData(data_se)$gene_name[
+match(checkpoint_gene_id, rownames(rowData(data_se)))]
 
 barplot(-log10(p_vals_checkpoint),
-        col = ifelse(p_vals_checkpoint < 0.05, "steelblue", "firebrick"),
-        las = 2,
+        col = ifelse(is.na(p_vals_checkpoint), "grey70",
+                     ifelse(p_vals_checkpoint < 0.05, "steelblue", "firebrick")),
+        las = 1,      
         ylab = "-log10(p-value)",
         main = "Checkpoint Genes: ESCC vs. EAC")
-
-abline(h = -log10(0.05), lty = 2, col = "darkgrey")
 ```
-
 
 
 
