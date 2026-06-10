@@ -7,16 +7,11 @@ Try to implement a general algorithm to investigate effect of different features
 
 ```{r}
 tumor_metadata <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
+tpm_tumor <- tpm_matrix[colData(data_se)$tissue_type == "Tumor",]
 vital_status <- tumor_metadata$vital_status
 days_to_death <- tumor_metadata$days_to_death
 
-group1 <- which(tumor_metadata$age_at_index < median(tumor_metadata$age_at_index))
-group2 <- which(tumor_metadata$age_at_index >= median(tumor_metadata$age_at_index))
-group1_name <- "Young"
-group2_name <- "Old"
-group_category <- "Age"
-  
-
+km_group <- function(group1, group2, group_category) { 
 days_to_death1 <- days_to_death[group1]
 days_to_death2 <- days_to_death[group2]
 last_known <- tumor_metadata$'paper_Days to last known alive'
@@ -136,13 +131,13 @@ stat1   <- (observed1 - expected1)^2 / variance
 p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
 
 color_values <- c("steelblue", "firebrick")
-names(color_values) <- c(group1_name, group2_name)
+names(color_values) <- c("High", "Low")
 
 ggplot() +
-  geom_step(data = df_surv1, aes(x = days_death, y = survival, color = group1_name), linewidth = 0.8, direction = "hv") +
-  geom_point(data = df_cen1[3:(length(df_cen1$days_cen) - 2),], aes(x = days_cen, y = censoring), color = "black", size = 2, shape = "I") +
-  geom_step(data = df_surv2, aes(x = days_death, y = survival, color = group2_name), linewidth = 0.8, direction = "hv") +
-  geom_point(data = df_cen2[3:(length(df_cen2$days_cen) - 2),], aes(x = days_cen, y = censoring), color = "black", size = 2, shape = "I") +
+  geom_step(data = df_surv1, aes(x = days_death, y = survival, color = "High"), linewidth = 0.8, direction = "hv") +
+  geom_point(data = df_cen1[1:length(df_cen1$days_cen),], aes(x = days_cen, y = censoring), color = "black", size = 2, shape = "I") +
+  geom_step(data = df_surv2, aes(x = days_death, y = survival, color = "Low"), linewidth = 0.8, direction = "hv") +
+  geom_point(data = df_cen2[1:length(df_cen2$days_cen),], aes(x = days_cen, y = censoring), color = "black", size = 2, shape = "I") +
   scale_color_manual(values = color_values) +
    annotate("text", x = max(c(df_surv1$days_death, df_surv2$days_death)) * 0.6,
            y = 90,
@@ -150,24 +145,18 @@ ggplot() +
            size = 4, hjust = 0) +
   labs(title = paste0("Kaplan-Meier Curves: ", group_category), x = "Days", y = "Survival probability", color = group_category) +
   theme_minimal()
+}
 ```
 
 ```{r}
-tumor_metadata_df <- as.data.frame(tumor_metadata)
+high_weight <- which(tumor_metadata$paper_MutationRate > median(tumor_metadata$paper_MutationRate, na.rm = TRUE))
+low_weight <- which(tumor_metadata$paper_MutationRate < median(tumor_metadata$paper_MutationRate, na.rm = TRUE))
+group_category <- "Weight"
+km_group(high_weight, low_weight, group_category)
+```
 
-tables_met <- lapply(colnames(tumor_metadata_df), function(col) {
-  tryCatch(
-    table(tumor_metadata_df[[col]]),
-    error = function(e) NULL
-  )
-})
-names(tables_met) <- colnames(tumor_metadata_df)
+```{r}
 
-# NULLs rausfiltern
-tables_met <- tables_met[!sapply(tables_met, is.null)]
-
-# Anschauen
-tables_met
 ```
 
 
