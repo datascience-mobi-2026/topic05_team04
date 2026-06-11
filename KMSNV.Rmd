@@ -8,7 +8,7 @@ tumor_metadata <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
 vital_status <- tumor_metadata$vital_status
 days_to_death <- tumor_metadata$days_to_death
 
-inv_gene <- "FAT3"
+km_gene_snv <- function(inv_gene) {
 group1_name <- "Mutated"
 group2_name <- "Not Mutated"
 group_category <- paste0(inv_gene, " Mutation")
@@ -156,27 +156,19 @@ ggplot() +
            size = 4, hjust = 0) +
   labs(title = paste0("Kaplan-Meier Curves: ", group_category), x = "Days", y = "Survival probability", color = group_category) +
   theme_minimal()
+}
 ```
 
+
+Test for most mutated genes (see oncoprint from Project 1):
 ```{r}
-tumor_metadata <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
-vital_status <- tumor_metadata$vital_status
-days_to_death <- tumor_metadata$days_to_death
+snv_relevant_genes <- c("TP53", "KMT2D", "FAT3", "SPTA1", "NFE2L2", "NOTCH1")
 
-inv_gene <- ""
-group1_name <- "Mutated"
-group2_name <- "Not Mutated"
-group_category <- paste0(inv_gene, " Mutation")
-
-tumor_patient_ids <- substr(rownames(tumor_metadata), 1, 12)
-
-mutated_patients <- unique(substr(maf_data$Tumor_Sample_Barcode[maf_data$Hugo_Symbol == inv_gene], 1, 12))
-group1 <- which(tumor_patient_ids %in% mutated_patients)
-group2 <- which(!tumor_patient_ids %in% mutated_patients)
-group1
-group2
+for (gene in snv_relevant_genes) {
+  print(km_gene_snv(gene))
+}
 ```
-```{r}
-head(maf_data)
-```
+--> no significant influence on survival
+
+
 
