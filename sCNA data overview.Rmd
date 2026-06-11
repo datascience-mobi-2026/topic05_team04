@@ -24,3 +24,14 @@ vereinfachte Version mit diskreten Klassen:
 library(DT)
 datatable(head(gistic_thresholdedbygene[, 1:5]))
 ```
+
+
+
+```{r}
+# Wie groß ist die Matrix wirklich?
+dim(gistic_thresholdedbygene)
+
+# Wie viele unique Werte gibt es?
+table(unlist(gistic_thresholdedbygene[, 4:ncol(gistic_thresholdedbygene)]))
+```
+
