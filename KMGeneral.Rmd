@@ -17,8 +17,8 @@ days_to_death2 <- days_to_death[group2]
 last_known <- tumor_metadata$'paper_Days to last known alive'
 last_known_alive <- last_known[vital_status == "Alive"]
 
-lk_al1 <- last_known_alive[group1[vital_status == "Alive"]]
-lk_al2 <- last_known_alive[group2[vital_status == "Alive"]]
+lk_al1 <- last_known[group1][vital_status[group1] == "Alive"]
+lk_al2 <- last_known[group2][vital_status[group2] == "Alive"]
 
 ddd_clean1<- days_to_death1[is.na(days_to_death1) == "FALSE"]
 ddd_clean2 <- days_to_death2[is.na(days_to_death2) == "FALSE"]
@@ -129,7 +129,6 @@ for (i in events_all) {
 
 stat1   <- (observed1 - expected1)^2 / variance
 p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
-
 color_values <- c("steelblue", "firebrick")
 names(color_values) <- c("High", "Low")
 
@@ -148,6 +147,7 @@ ggplot() +
 }
 ```
 
+Test function using weight as variable:
 ```{r}
 high_weight <- which(tumor_metadata$paper_MutationRate > median(tumor_metadata$paper_MutationRate, na.rm = TRUE))
 low_weight <- which(tumor_metadata$paper_MutationRate < median(tumor_metadata$paper_MutationRate, na.rm = TRUE))
@@ -155,10 +155,76 @@ group_category <- "Weight"
 km_group(high_weight, low_weight, group_category)
 ```
 
-```{r}
+-------------------------------------------------
 
+Pathway analysis:
+```{r}
+BiocManager::install("GSVA")
+library(GSVA)
+BiocManager::install("msigdbr")
+library(msigdbr)
+
+packageVersion("GSVA")
+hallmarks <- msigdbr(species = "Homo sapiens", category = "H")
+gene_sets <- split(hallmarks$gene_symbol, hallmarks$gs_name)
+
+gene_names <- rowData(data_se)$gene_name
+names(gene_names) <- rowData(data_se)$gene_id
+
+tpm_tumor_named <- tpm_tumor
+rownames(tpm_tumor_named) <- gene_names[rownames(tpm_tumor)]
+
+tpm_tumor_named <- tpm_tumor_named[order(rowMeans(tpm_tumor_named), decreasing = TRUE), ]
+tpm_tumor_named <- tpm_tumor_named[!duplicated(rownames(tpm_tumor_named)), ]
+
+gsva_params <- gsvaParam(
+  exprData = as.matrix(log2(tpm_tumor_named + 1)),
+  geneSets = gene_sets
+)
+gsva_scores <- gsva(gsva_params)
 ```
 
+```{r}
+gsva_scores_tumor <- gsva_scores[, tumor_indexes]
+gsva_pvalues <- list()
+gsva_pathwaynames <- list()
+for (pathway in rownames(gsva_scores_tumor)) {
+  group1 <- which(gsva_scores_tumor[pathway, ] > median(gsva_scores_tumor[pathway, ]))
+  group2 <- which(gsva_scores_tumor[pathway, ] <= median(gsva_scores_tumor[pathway, ]))
+  gsva_pvalues[[length(gsva_pvalues) + 1]] <- km_group(group1, group2, pathway)
+  gsva_pathwaynames[[length(gsva_pathwaynames) + 1]] <- pathway
+}
+df_gsva <- data.frame(pathway = unlist(gsva_pathwaynames), pvalue = unlist(gsva_pvalues))
+df_gsva$p_adj <- p.adjust(df_gsva$pvalue, method = "BH")
+ggplot(df_gsva, aes(x = pathway, y = pvalue, fill = pvalue < 0.05)) +
+  geom_bar(stat = "identity", width = 0.7) +
+  scale_fill_manual(values = c("TRUE" = "firebrick", "FALSE" = "steelblue")) +
+  theme_minimal() +
+  labs(x = "Pathway", y = "p-Value ") +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    axis.text.x = element_text(angle = 90, hjust = 1, vjust = 1, face = "bold", size = 8)
+  )
+ggplot(df_gsva, aes(x = pathway, y = p_adj, fill = p_adj < 0.05)) +
+  geom_bar(stat = "identity", width = 0.7) +
+  scale_fill_manual(values = c("TRUE" = "firebrick", "FALSE" = "steelblue")) +
+  theme_minimal() +
+  labs(x = "Pathway", y = "Adjusted p-Value ") +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    axis.text.x = element_text(angle = 90, hjust = 1, vjust = 1, face = "bold", size = 8)
+  )
+```
+--> no significant pathways after FDR correction :(
+
+For ESCC vs. EAC:
+```{r}
+eac_samples <- which(tumor_metadata$'paper_Histological Type' == "AC")
+escc_samples <- which(tumor_metadata$'paper_Histological Type' == "ESCC")
+print(km_group(eac_samples, escc_samples, "EAC vs. EASCC"))
+```
 
 
 
