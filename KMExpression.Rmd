@@ -3,7 +3,7 @@ title: "KMExpression"
 output: html_document
 ---
 
-Define function to investigate impact of a single gene transcript on survival:
+## Define function to investigate impact of a single gene transcript on survival:
 ```{r}
 library(ggplot2)
 tumor_metadata <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
@@ -21,8 +21,8 @@ km_gene <- function(inv_gene) {
   }
 inv_gene_id <- inv_gene_id[1]
 inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
-group1 <- which(tpm_tumor_coding[inv_gene_id,] > median(tpm_tumor_coding[inv_gene_id,]))
-group2 <- which(tpm_tumor_coding[inv_gene_id,] < median(tpm_tumor_coding[inv_gene_id,]))
+group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.5))
+group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.5))
 group1_name <- "High"
 group2_name <- "Low"
 group_category <- paste0(inv_gene, " Expression")
@@ -33,8 +33,8 @@ days_to_death2 <- days_to_death[group2]
 last_known <- tumor_metadata$'paper_Days to last known alive'
 last_known_alive <- last_known[vital_status == "Alive"]
 
-lk_al1 <- last_known_alive[group1[vital_status == "Alive"]]
-lk_al2 <- last_known_alive[group2[vital_status == "Alive"]]
+lk_al1 <- last_known[group1][vital_status[group1] == "Alive"]
+lk_al2 <- last_known[group2][vital_status[group2] == "Alive"]
 
 ddd_clean1<- days_to_death1[is.na(days_to_death1) == "FALSE"]
 ddd_clean2 <- days_to_death2[is.na(days_to_death2) == "FALSE"]
@@ -164,12 +164,12 @@ ggplot() +
 }
 ```
 
-Define function for only Log Rank Test:
+## Define function for only Log Rank Test:
 ```{r}
 km_gene_logrank <- function(inv_gene) {
 inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
-group1 <- which(tpm_tumor_coding[inv_gene_id,] > median(tpm_tumor_coding[inv_gene_id,]))
-group2 <- which(tpm_tumor_coding[inv_gene_id,] < median(tpm_tumor_coding[inv_gene_id,]))
+group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.5))
+group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.5))
 group1_name <- "High"
 group2_name <- "Low"
 group_category <- paste0(inv_gene, " Expression")
@@ -178,10 +178,10 @@ days_to_death1 <- days_to_death[group1]
 days_to_death2 <- days_to_death[group2]
 
 last_known <- tumor_metadata$'paper_Days to last known alive'
-lk_al1 <- last_known[group1[vital_status[group1] == "Alive"]]
-lk_al2 <- last_known[group2[vital_status[group2] == "Alive"]]
+lk_al1 <- last_known[group1][vital_status[group1] == "Alive"]
+lk_al2 <- last_known[group2][vital_status[group2] == "Alive"]
 
-ddd_clean1<- days_to_death1[is.na(days_to_death1) == "FALSE"]
+ddd_clean1 <- days_to_death1[is.na(days_to_death1) == "FALSE"]
 ddd_clean2 <- days_to_death2[is.na(days_to_death2) == "FALSE"]
 lk_al_clean1 <- lk_al1[is.na(lk_al1) == "FALSE"]
 lk_al_clean2 <- lk_al2[is.na(lk_al2) == "FALSE"]
@@ -192,10 +192,12 @@ events1 <- c(ddd_clean1, lk_al_clean1)
 events_ordered1 <- sort(events1)
 events_clean1 <- unique(events_ordered1)
 ddd_ordered1 <- sort(ddd_clean1)
+
 events2 <- c(ddd_clean2, lk_al_clean2)
 events_ordered2 <- sort(events2)
 events_clean2 <- unique(events_ordered2)
 ddd_ordered2 <- sort(ddd_clean2)
+
 observed1 <- 0
 expected1 <- 0
 variance  <- 0
@@ -222,14 +224,15 @@ for (i in events_all) {
   at_risk1 <- at_risk1 - dead1 - cen1
   at_risk2 <- at_risk2 - dead2 - cen2
 }
+if (variance == 0) return(NA_real_)
 
 stat1   <- (observed1 - expected1)^2 / variance
 p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
-p_value
+return(p_value)
 }
 ```
 
-Defining a function to investigate survival impact of gene groups:
+## Defining a function to investigate survival impact of gene groups:
 ```{r}
 tumor_metadata <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
 tpm_tumor <- tpm_matrix[colData(data_se)$tissue_type == "Tumor",]
@@ -239,8 +242,8 @@ days_to_death <- tumor_metadata$days_to_death
 km_gene_group <- function(gene_group, gene_group_name) { 
 gene_group <- as.numeric(gene_group)
 means_group <- apply(tpm_tumor[gene_group,], 2, mean)
-group1 <- which(means_group > median(means_group))
-group2 <- which(means_group < median(means_group))
+group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(means_group, 0.5))
+group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(means_group, 0.5))
 group1_name <- "High"
 group2_name <- "Low"
 group_category <- paste0(gene_group_name, " Expression")
@@ -380,7 +383,7 @@ ggplot() +
 }
 ```
 
-Defining function for gene family:
+## Defining function for gene family:
 ```{r}
 genes_ids <- rownames(tpm_coding)
 km_gene_family <- function(family_name) {
@@ -394,11 +397,11 @@ print(km_gene_group(family_genes, family_name))
 
 ________________________________________________
 
-Only Log Rank test for 1000 most variably expressed genes:
+## Only Log Rank test for 1000 most variably expressed genes:
 ```{r}
 tpm_sd <- apply(tpm_tumor_coding, 1, sd)
 tpm_sd_ordered <- sort(tpm_sd, decreasing = TRUE)
-tpm_sd_top1000 <- tpm_sd_ordered[1:1000]
+tpm_sd_top1000 <- tpm_sd_ordered[1:100]
 genes_ids <- names(tpm_sd_top1000)
 
 log_rank_genes_pvalue <- list()
@@ -427,22 +430,22 @@ df_log_rank_genes$p_adj <- p.adjust(df_log_rank_genes$pvalue, method = "BH")
 df_logrank_allgenes_sorted <- df_log_rank_genes[order(df_log_rank_genes$p_adj, decreasing = FALSE),]
 df_logrank_allgenes_sorted
 ```
---> No significat genes can be identified via broad analysis because of FDR correction.
+--> No significant genes can be identified via broad analysis because of FDR correction.
 
 Check model using survminer:
 ```{r}
 library(survival)
 library(survminer)
 
-inv_gene <- "B2M"
+inv_gene <- "CNFN"
 inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
-
 expr <- tpm_tumor[inv_gene_id, ]
 group <- ifelse(expr > median(expr), "High", "Low")
 
 surv_time <- ifelse(!is.na(days_to_death), days_to_death,
-                    tumor_metadata$`paper_Days to last known alive`)
+                    tumor_metadata$'paper_Days to last known alive')
 event <- ifelse(vital_status == "Dead", 1, 0)
+
 
 df <- data.frame(time = surv_time, event = event, group = group)
 df <- df[!is.na(df$time), ]
@@ -451,8 +454,4 @@ fit <- survfit(Surv(time, event) ~ group, data = df)
 ggsurvplot(fit, data = df, pval = TRUE, conf.int = TRUE,
            title = paste("Kaplan-Meier –", inv_gene))
 ```
-
-
-
-
 
