@@ -243,44 +243,32 @@ return(p_value)
 ```
 
 
-
-```{r}
-dim(gistic_thresholdedbygene)
-head(gistic_thresholdedbygene)
-gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == "TP53",]
-```
-```{r}
-inv_gene <- "TP53"
-group1_gistic <- which(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == inv_gene, ] %in% c(0, 1, 2))
-group2_gistic <- which(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == inv_gene, ] %in% c(-1, -2))
-group1 <- group1_gistic - 3
-group2 <- group2_gistic - 3
-group1
-group2
-```
-
 ```{r}
 important_scna_genes <- c("TP53", "KMT2D", "FAT3", "SPTA1", "NFE2L2", "NOTCH1", "PIK3CA", "ARID1A", "CDKN2A", "SMAD4", "SMARCA4", "CDH11", "FAT4", "KMT2C", "ERBB4", "ASXL3", "NOTCH3", "ERBB2")
 for (gene in important_scna_genes) {
   print(km_scna(gene))
 }
 ```
+--> genes from oncoprint not significant for survival
 
 ```{r}
-head(gistic_thresholdedbygene)
+km_scna("CXCL1")
 ```
-```{r}
-inv_gene <- "TP53"
-gene_values_gistic <- as.numeric(unlist(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == inv_gene, 4:187]))
-mean_gistic <- mean(gene_values_gistic, na.rm = TRUE)
-group1 <- which(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == inv_gene, 4:187] > median_gistic)
-group2 <- which(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == inv_gene, 4:187] < median_gistic)
-group1
-median_gistic
-group2
-```
+--> significant!!
 
 ```{r}
-km_scna("TP53")
+km_scna("CXCL1")
+km_scna("CXCL2")
+km_scna("CXCL4")
+km_scna("CXCL10")
+km_scna("CXCL16")
 ```
+--> CXCL2 and CXCL10 significant as well!
+
+
+```{r}
+rowData(data_se)[rowData(data_se)$gene_name == "CXCL1",]
+```
+
+
 
