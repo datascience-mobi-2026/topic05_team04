@@ -219,14 +219,35 @@ ggplot(df_gsva, aes(x = pathway, y = p_adj, fill = p_adj < 0.05)) +
 ```
 --> no significant pathways after FDR correction :(
 
-For ESCC vs. EAC:
+Test for chromosomal instability:
 ```{r}
-eac_samples <- which(tumor_metadata$'paper_Histological Type' == "AC")
-escc_samples <- which(tumor_metadata$'paper_Histological Type' == "ESCC")
-print(km_group(eac_samples, escc_samples, "EAC vs. EASCC"))
+cin_score <- colSums(gistic_thresholdedbygene != 0) / nrow(gistic_thresholdedbygene)
+cin_barcodes <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)), 1, 12)
+cin_matched <- cin_score[match(tumor_patient_ids, cin_barcodes)]
+
+group1_cin <- which(cin_matched > median(cin_matched, na.rm = TRUE))
+group2_cin <- which(cin_matched <= median(cin_matched, na.rm = TRUE))
+km_group(group1_cin, group2_cin, "Chromosomal Instability")
 ```
+--> not significant
 
 
+Test for TMB (Tumor Mutational Burden):
+```{r}
+tmb <- as.data.frame(table(maf_data$Tumor_Sample_Barcode))
+colnames(tmb) <- c("sample", "n_mutations")
+tmb$patient_id <- substr(tmb$sample, 1, 12)
+
+tumor_patient_ids <- substr(rownames(tumor_metadata), 1, 12)
+
+tmb_matched <- tmb$n_mutations[match(tumor_patient_ids, tmb$patient_id)]
+tmb_matched[is.na(tmb_matched)] <- 0
+
+group1_tmb <- which(tmb_matched > median(tmb_matched))
+group2_tmb <- which(tmb_matched <= median(tmb_matched))
+km_group(group1_tmb, group2_tmb, "Tumor Mutational Burden (TMB)")
+```
+--> not significant
 
 
 
