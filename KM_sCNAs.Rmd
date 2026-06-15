@@ -174,15 +174,31 @@ ggplot() +
 }
 ```
 
-## Define function for only Log Rank Test:
+Define function for only Log Rank Test:
 ```{r}
-km_gene_logrank <- function(inv_gene) {
-inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
-group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.5))
-group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.5))
-group1_name <- "High"
-group2_name <- "Low"
-group_category <- paste0(inv_gene, " Expression")
+km_scna_logrank <- function(inv_gene) {
+  if (!inv_gene %in% gistic_thresholdedbygene$Gene.Symbol) {
+    cat("Gene not found:", inv_gene, "\n")
+    return(NULL)
+  }
+scna_values <- gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == inv_gene, ]
+n_amp <- sum(scna_values >= 1)
+n_del <- sum(scna_values <= -1)
+  
+if (n_amp >= n_del) {
+    group1 <- which(scna_values >= 1)
+    group2 <- which(scna_values == 0 | scna_values <= -1)
+    group1_name <- "Amplified"
+    group2_name <- "No Change / Deleted"
+  } 
+else {
+    group1 <- which(scna_values == 0 | scna_values >= 1)
+    group2 <- which(scna_values <= -1)
+    group1_name <- "No Change / Amplified"
+    group2_name <- "Deleted"
+  }
+  
+group_category <- paste0(inv_gene, " Copy Number Alteration")
   
 days_to_death1 <- days_to_death[group1]
 days_to_death2 <- days_to_death[group2]
@@ -269,6 +285,181 @@ km_scna("CXCL16")
 ```{r}
 rowData(data_se)[rowData(data_se)$gene_name == "CXCL1",]
 ```
+```{r}
+vicinity_genes <- c("ALB", "AFP", "AFM", "PF4V1", "PF4", "PPBPP2", "MTHFD2L", "EPGN", "EREG", "AREG", "BTC", "PARM1", "RCHY1", "THAP6", "ODAPH", "CDKL2", "G3BP2", "USO1", "PPEF2", "SDAD1", "CXCL9", "ART3", "CXCL10", "CXCL11", "NUP54", "SCARB2", "FAM47E", "STBD1", "SHROOM3")
+for (gene in vicinity_genes) {
+  print(km_scna(gene))
+}
+```
+```{r}
+library(biomaRt)
+mart <- useMart("ensembl", dataset = "hsapiens_gene_ensembl",
+                host = "https://useast.ensembl.org")
 
+cxcl1_pos <- getBM(attributes = c("chromosome_name", "start_position", "end_position"),
+                   filters = "hgnc_symbol",
+                   values = "CXCL1",
+                   mart = mart)
+
+neighboring <- getBM(
+  attributes = c("hgnc_symbol", "start_position", "gene_biotype"),
+  filters = c("chromosome_name", "start", "end"),
+  values = list(cxcl1_pos$chromosome_name,
+                cxcl1_pos$start_position - 100000000,
+                cxcl1_pos$end_position + 120000000),
+  mart = mart)
+
+neighboring[neighboring$gene_biotype == "protein_coding", ]
+```
+
+```{r}
+neighboring_genes <- neighboring$hgnc_symbol[neighboring$gene_biotype == "protein_coding"]
+neighboring_pos   <- neighboring$start_position[neighboring$gene_biotype == "protein_coding"]
+results_neighboring <- do.call(rbind, lapply(seq_along(neighboring_genes), function(i) {
+  g <- neighboring_genes[i]
+  if (!g %in% gistic_thresholdedbygene$Gene.Symbol) return(NULL)
+  p <- tryCatch(km_scna_logrank(g), error = function(e) NA_real_)
+  if (is.na(p)) return(NULL)
+  data.frame(
+    gene     = g,
+    position = neighboring_pos[i],
+    p_value  = p
+  )
+}))
+
+ggplot(results_neighboring, aes(x = position, y = -log10(p_value),
+                                 color = p_value < 0.05)) +
+  geom_point(size = 2) +
+  scale_color_manual(values = c("FALSE" = "steelblue", "TRUE" = "firebrick"),
+                     labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05")) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkgrey") +
+  labs(title = "Log-rank p-values: Chromosome 4",
+       x = "Chromosomal position (bp)",
+       y = "-log10(p-value)",
+       color = "Significance") +
+  theme_minimal()
+```
+
+
+```{r}
+gene_symbols <- gistic_thresholdedbygene$Gene.Symbol
+gene_data <- getBM(
+  attributes = c("hgnc_symbol", "chromosome_name", "start_position"),
+  filters = "hgnc_symbol",
+  values = gene_symbols,
+  mart = mart
+)
+
+gene_data <- gene_data[gene_data$chromosome_name %in% c(as.character(1:22), "X"), ]
+
+p_values_scna <- sapply(gene_data$hgnc_symbol, function(g) {
+  tryCatch(km_scna_logrank(g), error = function(e) NA_real_)
+})
+
+amp_freq <- sapply(gene_data$hgnc_symbol, function(g) {
+  if (!g %in% gistic_thresholdedbygene$Gene.Symbol) return(NA)
+  vals <- as.numeric(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -1])
+  mean(vals >= 1, na.rm = TRUE)
+})
+
+del_freq <- sapply(gene_data$hgnc_symbol, function(g) {
+  if (!g %in% gistic_thresholdedbygene$Gene.Symbol) return(NA)
+  vals <- as.numeric(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -1])
+  mean(vals <= -1, na.rm = TRUE)
+})
+
+chr_order <- c(as.character(1:22), "X")
+chr_sizes <- tapply(gene_data$start_position, gene_data$chromosome_name, max, na.rm = TRUE)
+chr_sizes <- chr_sizes[chr_order]
+chr_offsets <- c(0, cumsum(as.numeric(chr_sizes[-length(chr_sizes)])))
+names(chr_offsets) <- chr_order
+
+results_genome <- data.frame(
+  gene       = gene_data$hgnc_symbol,
+  chr        = gene_data$chromosome_name,
+  position   = gene_data$start_position,
+  p_value    = p_values_scna,
+  amp_freq   = amp_freq,
+  del_freq   = del_freq
+)
+
+results_genome <- results_genome[!is.na(results_genome$p_value), ]
+results_genome$genome_pos <- results_genome$position + 
+  chr_offsets[results_genome$chr]
+results_genome$cnv_freq <- ifelse(
+  results_genome$amp_freq >= results_genome$del_freq,
+  results_genome$amp_freq,
+  -results_genome$del_freq
+)
+
+chr_mid <- tapply(results_genome$genome_pos, results_genome$chr, mean)
+chr_mid <- chr_mid[chr_order[chr_order %in% names(chr_mid)]]
+```
+
+
+```{r}
+ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
+                                   color = p_value < 0.05)) +
+  geom_point(size = 0.5, alpha = 0.7) +
+  scale_color_manual(values = c("FALSE" = "steelblue", "TRUE" = "#E05A4E"),
+                     labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05")) +
+  scale_x_continuous(breaks = chr_mid, labels = names(chr_mid)) +
+  geom_vline(xintercept = chr_offsets[-1], linetype = "dashed",
+             alpha = 0.3, color = "grey50") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkgrey") +
+  labs(x = "Chromosome", y = "-log10(p-value)",
+       title = "Log-rank p-value per Gene",
+       color = "Significance") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(size = 7))
+```
+
+```{r}
+chr_focus <- "11"
+start_focus <- 0
+end_focus <- 100000000
+
+results_focus <- results_genome[
+  results_genome$chr == chr_focus &
+  results_genome$position >= start_focus &
+  results_genome$position <= end_focus, 
+]
+
+
+ggplot(results_focus, aes(x = position, y = -log10(p_value),
+                                      color = p_value < 0.05,
+                                      label = gene)) +
+  geom_point(size = 2, alpha = 0.8) +
+  geom_text(data = results_focus[results_focus$p_value < 0.05, ],
+            vjust = -0.8, size = 3, color = "#E05A4E") +
+  scale_color_manual(values = c("FALSE" = "grey", "TRUE" = "#E05A4E"),
+                     labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05")) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkgrey") +
+  labs(x = paste0("Chr", chr_focus, " position (bp)"),
+       y = "-log10(p-value)", color = "Significance") +
+  theme_minimal()
+```
+
+```{r}
+km_scna("PHLDA2")
+```
+
+```{r}
+chr_focus <- "11"
+start_focus <- 0
+end_focus <- 1000000
+
+results_focus <- results_genome[
+  results_genome$chr == chr_focus &
+  results_genome$position >= start_focus &
+  results_genome$position <= end_focus, 
+]
+sig <- results_focus$gene 
+for (gene in sig) {
+if (gene %in% rowData(data_se)$gene_name) {
+ tryCatch(print(km_gene(gene)), error = function(e) NA_real_)
+}
+}
+```
 
 
