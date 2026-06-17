@@ -1,0 +1,99 @@
+---
+title: "Frequenzy_plot"
+output: html_document
+date: "2026-06-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+Filtering of data and saving it under cnv_filtered for following analysis:
+```{r}
+# keep only rows where Num_Probes >= 20
+cnv_filtered <- cnv_data[cnv_data$Num_Probes >= 20, ]
+
+# what % of segments remain? to make sure that we do not loose to much information
+cat(round(nrow(cnv_filtered) / nrow(cnv_data) * 100, 1), "% of segments retained\n")
+```
+
+
+
+------------------------------------------
+3. PLOT 4: Genome-wide CNV Frequency Plot
+------------------------------------------
+
+Goal: Show for each genomic region (and also chromosome) what fraction of tumor patients has a gain (red, above 0) or loss (blue, below 0) at that position.
+
+```{r}
+# length of each chromosome in base pairs -> important for calculation
+chr_lengths <- data.frame(Chromosome = c(as.character(1:22), "X"),
+  chr_length = c(248956422, 242193529, 198295559, 190214555, 181538259, 170805979, 159345973, 145138636, 138394717, 133797422, 135086622, 133275309, 114364328, 107043718, 101991189, 90338345,  83257441,  80373285,  58617616,  64444167, 46709983,  50818468,  156040895))
+
+# offset = where each chromosome starts on the x-axis
+# cumsum adds up lengths cumulatively: chr1 starts at 0, chr2 at 248956422,...
+chr_lengths$offset <- c(0, cumsum(chr_lengths$chr_length[-nrow(chr_lengths)]))
+
+# middle of each chromosome for x-axis labels
+chr_lengths$mid <- chr_lengths$offset + chr_lengths$chr_length / 2
+
+# total number of tumor patients
+tumor_segments <- cnv_filtered[cnv_filtered$sample_type == "Tumor", ]
+n_tumors <- length(unique(tumor_segments$Sample))
+
+# assign CNV type to each segment
+tumor_segments$cnv_type <- ifelse(tumor_segments$Segment_Mean >  0.2, "Gain",
+                           ifelse(tumor_segments$Segment_Mean < -0.2, "Loss", "Neutral"))
+
+# keep only gains and losses, remove neutral segments
+tumor_segments <- tumor_segments[tumor_segments$cnv_type != "Neutral", ]
+
+# add chromosome offset
+# match() finds the position of each Chromosome in chr_lengths
+tumor_segments$offset <- chr_lengths$offset[match(tumor_segments$Chromosome, chr_lengths$Chromosome)]
+
+# assign each segment to a 1MB bin -> otherwise the plot would be useless because the CNVs do not all start at the exact same region
+# floor() rounds down to nearest bin start
+bin_size <- 1e6
+tumor_segments$bin <- floor((tumor_segments$Start + tumor_segments$offset) / bin_size) * bin_size
+
+# calculate frequency per bin and CNV type 
+# for each bin + cnv_type combination: how many unique patients have a segment there?
+bins <- unique(tumor_segments[, c("bin", "cnv_type")])
+bins$freq <- NA
+
+for (i in seq_len(nrow(bins))) {
+  rows <- tumor_segments[tumor_segments$bin == bins$bin[i] & tumor_segments$cnv_type == bins$cnv_type[i], ]
+  # fraction of patients = unique patients in this bin / total tumor patients
+  bins$freq[i] <- length(unique(rows$Sample)) / n_tumors}
+
+# losses plotted below zero, gains above zero
+bins$freq_plot <- ifelse(bins$cnv_type == "Loss", -bins$freq, bins$freq)
+
+# dynamic y-axis limit
+y_max <- max(abs(bins$freq_plot)) * 1.1
+
+# plot 
+ggplot(bins, aes(x = bin, y = freq_plot, fill = cnv_type)) +
+  geom_col(width = bin_size * 0.9) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 0.4) +
+  # vertical dashed lines at chromosome boundaries
+  geom_vline(xintercept = chr_lengths$offset, color = "grey60", linewidth = 0.3, linetype = "dashed") +
+  scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue"), name = "CNV Type") +
+  # x-axis: chromosome names at midpoints
+  scale_x_continuous(breaks = chr_lengths$mid,
+                     labels = chr_lengths$Chromosome,
+                     expand = c(0, 0)) +
+  # y-axis: show absolute % values (no negative signs)
+  scale_y_continuous(labels = function(x) paste0(abs(round(x * 100)), "%"),
+                     limits = c(-y_max, y_max)) +
+  theme_minimal(base_size = 11) +
+  theme(panel.grid.major.x = element_blank(),
+        panel.grid.minor   = element_blank(),
+        axis.text.x        = element_text(size = 9)) +
+  labs(title    = "Genome-wide CNV Frequency Plot – Tumor samples",
+       subtitle = paste0("n = ", n_tumors, " tumors | Gains (red) / Losses (blue)"),
+       x = "Chromosome",
+       y = "Frequency")
+```
