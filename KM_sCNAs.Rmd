@@ -252,9 +252,11 @@ for (i in events_all) {
 }
 if (variance == 0) return(NA_real_)
 
-stat1   <- (observed1 - expected1)^2 / variance
+if (variance == 0) return(c(p = NA_real_, direction = NA_real_))
+stat1 <- (observed1 - expected1)^2 / variance
 p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
-return(p_value)
+direction <- ifelse(observed1 > expected1, 1, -1)
+return(c(p = p_value, direction = direction))
 }
 ```
 
@@ -344,29 +346,13 @@ ggplot(results_neighboring, aes(x = position, y = -log10(p_value),
 ```{r}
 gene_symbols <- gistic_thresholdedbygene$Gene.Symbol
 gene_data <- getBM(
-  attributes = c("hgnc_symbol", "chromosome_name", "start_position"),
+  attributes = c("hgnc_symbol", "chromosome_name", "start_position", "gene_biotype"),
   filters = "hgnc_symbol",
   values = gene_symbols,
   mart = mart
 )
-
-gene_data <- gene_data[gene_data$chromosome_name %in% c(as.character(1:22), "X"), ]
-
-p_values_scna <- sapply(gene_data$hgnc_symbol, function(g) {
-  tryCatch(km_scna_logrank(g), error = function(e) NA_real_)
-})
-
-amp_freq <- sapply(gene_data$hgnc_symbol, function(g) {
-  if (!g %in% gistic_thresholdedbygene$Gene.Symbol) return(NA)
-  vals <- as.numeric(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -1])
-  mean(vals >= 1, na.rm = TRUE)
-})
-
-del_freq <- sapply(gene_data$hgnc_symbol, function(g) {
-  if (!g %in% gistic_thresholdedbygene$Gene.Symbol) return(NA)
-  vals <- as.numeric(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -1])
-  mean(vals <= -1, na.rm = TRUE)
-})
+gene_data <- gene_data[gene_data$chromosome_name %in% c(as.character(1:22), "X") &
+                       gene_data$gene_biotype == "protein_coding", ]
 
 chr_order <- c(as.character(1:22), "X")
 chr_sizes <- tapply(gene_data$start_position, gene_data$chromosome_name, max, na.rm = TRUE)
@@ -374,48 +360,50 @@ chr_sizes <- chr_sizes[chr_order]
 chr_offsets <- c(0, cumsum(as.numeric(chr_sizes[-length(chr_sizes)])))
 names(chr_offsets) <- chr_order
 
+scna_results <- sapply(gene_data$hgnc_symbol, function(g) {
+  tryCatch(km_scna_logrank(g), error = function(e) c(p = NA_real_, direction = NA_real_))
+})
+
 results_genome <- data.frame(
-  gene       = gene_data$hgnc_symbol,
-  chr        = gene_data$chromosome_name,
-  position   = gene_data$start_position,
-  p_value    = p_values_scna,
-  amp_freq   = amp_freq,
-  del_freq   = del_freq
+  gene      = gene_data$hgnc_symbol,
+  chr       = gene_data$chromosome_name,
+  position  = gene_data$start_position,
+  p_value   = scna_results["p", ],
+  direction = scna_results["direction", ]
 )
 
 results_genome <- results_genome[!is.na(results_genome$p_value), ]
-results_genome$genome_pos <- results_genome$position + 
-  chr_offsets[results_genome$chr]
-results_genome$cnv_freq <- ifelse(
-  results_genome$amp_freq >= results_genome$del_freq,
-  results_genome$amp_freq,
-  -results_genome$del_freq
-)
+results_genome$genome_pos <- results_genome$position + chr_offsets[results_genome$chr]
 
-chr_mid <- tapply(results_genome$genome_pos, results_genome$chr, mean)
-chr_mid <- chr_mid[chr_order[chr_order %in% names(chr_mid)]]
+results_genome$color_group <- ifelse(
+  results_genome$p_value >= 0.05, "Not significant",
+  ifelse(results_genome$direction == 1, "Worse survival", "Better survival")
+)
 ```
 
 
 ```{r}
 ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
-                                   color = p_value < 0.05)) +
+                            color = color_group)) +
   geom_point(size = 0.5, alpha = 0.7) +
-  scale_color_manual(values = c("FALSE" = "steelblue", "TRUE" = "#E05A4E"),
-                     labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05")) +
+  scale_color_manual(values = c("Not significant" = "grey",
+                                "Worse survival"  = "firebrick",
+                                "Better survival" = "steelblue")) +
   scale_x_continuous(breaks = chr_mid, labels = names(chr_mid)) +
   geom_vline(xintercept = chr_offsets[-1], linetype = "dashed",
              alpha = 0.3, color = "grey50") +
   geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkgrey") +
   labs(x = "Chromosome", y = "-log10(p-value)",
-       title = "Log-rank p-value per Gene",
-       color = "Significance") +
+       title = "Logrank p-value: Gene Amplification",
+       color = "Survival effect") +
   theme_minimal() +
   theme(axis.text.x = element_text(size = 7))
 ```
+-> significant regions on chromosomes 2, 7, 16, 19 (worse survival) and 4, 11 (better survival)
 
+Zooming in on specific region:
 ```{r}
-chr_focus <- "11"
+chr_focus <- "2"
 start_focus <- 0
 end_focus <- 100000000
 
@@ -425,41 +413,93 @@ results_focus <- results_genome[
   results_genome$position <= end_focus, 
 ]
 
-
 ggplot(results_focus, aes(x = position, y = -log10(p_value),
                                       color = p_value < 0.05,
                                       label = gene)) +
   geom_point(size = 2, alpha = 0.8) +
   geom_text(data = results_focus[results_focus$p_value < 0.05, ],
-            vjust = -0.8, size = 3, color = "#E05A4E") +
-  scale_color_manual(values = c("FALSE" = "grey", "TRUE" = "#E05A4E"),
+            vjust = -0.8, size = 3, color = "steelblue") +
+  scale_color_manual(values = c("FALSE" = "grey", "TRUE" = "steelblue"),
                      labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05")) +
   geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkgrey") +
   labs(x = paste0("Chr", chr_focus, " position (bp)"),
        y = "-log10(p-value)", color = "Significance") +
   theme_minimal()
 ```
+Definition of identified clusters:
+Cluster 1 --> Chromosome 2 --> 0 - 88 000 000--> Amplification = worse survival
+Cluster 2 --> Chromosome 4 --> 50 000 000 - 83 000 000--> Amplification = better survival
+Cluster 3 --> Chromosome 7 --> 99 500 000 - 101 500 000--> Amplification = worse survival
+Cluster 4 --> Chromosome 11 --> 0 - 12 000 000 --> Amplification = better survival
+Cluster 5 --> Chromosome 16 --> 29 000 000 - 32 000 000 --> Amplification = worse survival
+Cluster 6 --> Chromosome 19 --> 28 000 000 - 32 000 000 --> Amplification = worse survival
 
+Investigating link to expression for spike genes:
 ```{r}
-km_scna("PHLDA2")
+spike_genes <- results_genome[results_genome$p_value < 0.05, "gene"]
+
+library(biomaRt)
+spike_info <- getBM(
+  attributes = c("hgnc_symbol", "chromosome_name", 
+                 "start_position", "gene_biotype"),
+  filters = "hgnc_symbol",
+  values = spike_genes,
+  mart = mart
+)
+
+spike_info11 <- spike_info[spike_info$chromosome_name == "4", ]
+
+df_spike11_expr <- data.frame()
+for (gene in spike_info11$hgnc_symbol) {
+  pvalue <- km_gene_logrank(gene)
+  new_row <- data.frame(
+    gene = gene,
+    pvalue = pvalue
+  )
+  df_spike11_expr <- rbind(df_spike11_expr, new_row)
+}
+df_spike11_expr <- df_spike11_expr[order(df_spike11_expr$pvalue),]
+df_spike11_expr
 ```
+```{r}
+km_gene("HPCAL1")
+```
+--> HPCAL1 significant, discussed as negative prognostic marker
 
 ```{r}
-chr_focus <- "11"
-start_focus <- 0
-end_focus <- 1000000
+library(corrplot)
+chr_focus <- "7"
+start_focus <- 95000000
+end_focus <- 105000000
 
 results_focus <- results_genome[
   results_genome$chr == chr_focus &
   results_genome$position >= start_focus &
   results_genome$position <= end_focus, 
 ]
-sig <- results_focus$gene 
-for (gene in sig) {
-if (gene %in% rowData(data_se)$gene_name) {
- tryCatch(print(km_gene(gene)), error = function(e) NA_real_)
-}
-}
-```
+cluster_genes <- results_focus$gene[results_focus$p_value < 0.05]
+cluster_scna <- do.call(rbind, lapply(cluster_genes, function(g) {
+  as.numeric(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -1])
+}))
+rownames(cluster_scna) <- cluster_genes
 
+cor_matrix <- cor(t(cluster_scna), method = "spearman", use = "complete.obs")
+
+corrplot(cor_matrix,
+         method = "color",
+         tl.col = "black",
+         tl.cex = 0.6,
+         col = colorRampPalette(c("#4A90D9", "white", "#E05A4E"))(200),
+         main = paste0("sCNA Correlation: Chr 7", chr_focus, 
+                       " (", start_focus/1e6, "-", end_focus/1e6, " Mb)"))
+
+# mean_cor <- rowMeans(cor_matrix, na.rm = TRUE)
+# sort(mean_cor, decreasing = TRUE)
+# 
+# barplot(sort(mean_cor),
+#         las = 2,
+#         col = ifelse(sort(mean_cor) > 0.8, "firebrick", "steelblue"),
+#         main = paste0("sCNA Correlation - Mean: Chromosome 11 Cluster", chr_focus),
+#         ylab = "Mean Spearman Correlation")
+```
 
