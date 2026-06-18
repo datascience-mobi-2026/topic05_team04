@@ -19,8 +19,6 @@ km_gene <- function(inv_gene) {
     cat("Gene not found:", inv_gene, "\n")
     return(NULL)
   }
-inv_gene_id <- inv_gene_id[1]
-inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
 group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.5))
 group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.5))
 group1_name <- "High"
