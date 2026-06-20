@@ -403,7 +403,7 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
 
 Zooming in on specific region:
 ```{r}
-chr_focus <- "2"
+chr_focus <- "19"
 start_focus <- 0
 end_focus <- 100000000
 
@@ -427,12 +427,12 @@ ggplot(results_focus, aes(x = position, y = -log10(p_value),
   theme_minimal()
 ```
 Definition of identified clusters:
-Cluster 1 --> Chromosome 2 --> 0 - 88 000 000--> Amplification = worse survival
-Cluster 2 --> Chromosome 4 --> 50 000 000 - 83 000 000--> Amplification = better survival
-Cluster 3 --> Chromosome 7 --> 99 500 000 - 101 500 000--> Amplification = worse survival
-Cluster 4 --> Chromosome 11 --> 0 - 12 000 000 --> Amplification = better survival
-Cluster 5 --> Chromosome 16 --> 29 000 000 - 32 000 000 --> Amplification = worse survival
-Cluster 6 --> Chromosome 19 --> 28 000 000 - 32 000 000 --> Amplification = worse survival
+Cluster 1 --> Chromosome 2 --> 0 - 88 000 000--> Amplification = worse survival -> HPCAL1
+Cluster 2 --> Chromosome 4 --> 50 000 000 - 83 000 000--> Amplification = better survival -> CXCL1
+Cluster 3 --> Chromosome 7 --> 99 500 000 - 101 500 000--> Amplification = worse survival -> SAP25
+Cluster 4 --> Chromosome 11 --> 0 - 12 000 000 --> Amplification = better survival -> NAP1L4
+Cluster 5 --> Chromosome 16 --> 29 000 000 - 32 000 000 --> Amplification = worse survival -> BCL7C
+Cluster 6 --> Chromosome 19 --> 28 000 000 - 32 000 000 --> Amplification = worse survival -> POP4
 
 Investigating link to expression for spike genes:
 ```{r}
@@ -462,7 +462,7 @@ df_spike11_expr <- df_spike11_expr[order(df_spike11_expr$pvalue),]
 df_spike11_expr
 ```
 ```{r}
-km_gene("HPCAL1")
+km_scna("NAP1L4")
 ```
 --> HPCAL1 significant, discussed as negative prognostic marker
 
@@ -485,13 +485,12 @@ rownames(cluster_scna) <- cluster_genes
 
 cor_matrix <- cor(t(cluster_scna), method = "spearman", use = "complete.obs")
 
-corrplot(cor_matrix,
-         method = "color",
-         tl.col = "black",
-         tl.cex = 0.6,
-         col = colorRampPalette(c("#4A90D9", "white", "#E05A4E"))(200),
-         main = paste0("sCNA Correlation: Chr 7", chr_focus, 
-                       " (", start_focus/1e6, "-", end_focus/1e6, " Mb)"))
+dist_matrix <- as.dist(1 - cor_matrix)
+hclust_result <- hclust(dist_matrix, method = "complete")
+plot(hclust_result,
+     main = paste0("sCNA Clustering: Chr", chr_focus),
+     xlab = "", ylab = "Distance",
+     cex = 0.7)
 
 # mean_cor <- rowMeans(cor_matrix, na.rm = TRUE)
 # sort(mean_cor, decreasing = TRUE)
@@ -502,4 +501,5 @@ corrplot(cor_matrix,
 #         main = paste0("sCNA Correlation - Mean: Chromosome 11 Cluster", chr_focus),
 #         ylab = "Mean Spearman Correlation")
 ```
+
 

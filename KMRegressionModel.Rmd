@@ -3,3 +3,60 @@ title: "KMRegressionModel"
 output: html_document
 ---
 
+Computing a regression from six relevant genes (each representing one significant genomic cluster):
+```{r}
+library(survival)
+
+selected_genes <- c("HPCAL1", "CXCL1", "SAP25", "NAP1L4", "BCL7C", "POP4")
+scna_data <- do.call(cbind, lapply(selected_genes, function(g) {
+  vals <- as.numeric(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -1])
+  names(vals) <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-1]), 1, 12)
+  vals
+}))
+colnames(scna_data) <- selected_genes
+
+tumor_patient_ids <- substr(rownames(tumor_metadata), 1, 12)
+scna_matched <- scna_data[match(tumor_patient_ids, rownames(scna_data)), ]
+
+time <- ifelse(vital_status == "Dead",
+              as.numeric(days_to_death),
+              as.numeric(tumor_metadata$'paper_Days to last known alive'))
+event <- as.numeric(vital_status == "Dead")
+
+cox_df <- data.frame(time = time, event = event, scna_matched)
+
+cox_model <- coxph(Surv(time, event) ~ ., data = cox_df)
+summary(cox_model)
+```
+
+Visualization:
+```{r}
+cox_summary <- summary(cox_model)
+forest_df <- data.frame(
+  gene = rownames(cox_summary$conf.int),
+  HR   = cox_summary$conf.int[, "exp(coef)"],
+  lower = cox_summary$conf.int[, "lower .95"],
+  upper = cox_summary$conf.int[, "upper .95"],
+  p_value = cox_summary$coefficients[, "Pr(>|z|)"]
+)
+
+ggplot(forest_df, aes(x = HR, y = gene)) +
+  geom_point(size = 3, color = "#E05A4E") +
+  geom_errorbarh(aes(xmin = lower, xmax = upper), height = 0.2) +
+  geom_vline(xintercept = 1, linetype = "dashed", color = "darkgrey") +
+  scale_x_log10() +
+  labs(title = "Cox Regression: Hazard Ratios",
+       x = "Hazard Ratio (log scale)", y = "") +
+  theme_minimal()
+```
+
+Compare to my own Kaplan-Meier function:
+```{r}
+risk_score <- predict(cox_model, type = "lp")
+risk_group <- ifelse(risk_score > median(risk_score), "High Risk", "Low Risk")
+group1 <- which(risk_group == "High Risk")
+group2 <- which(risk_group == "Low Risk")
+
+km_group(group1, group2, "Cox Risk Score")
+```
+
