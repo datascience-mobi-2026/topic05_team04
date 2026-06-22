@@ -6,8 +6,8 @@ output: html_document
 Computing a regression from six relevant genes (each representing one significant genomic cluster):
 ```{r}
 library(survival)
-
-selected_genes <- c("HPCAL1", "CXCL1", "SAP25", "NAP1L4", "BCL7C", "POP4")
+vital_status <- tumor_metadata$vital_status
+selected_genes <- c("HPCAL1", "CXCL1", "SAP25", "BCL7C", "POP4")
 scna_data <- do.call(cbind, lapply(selected_genes, function(g) {
   vals <- as.numeric(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -1])
   names(vals) <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-1]), 1, 12)
@@ -59,4 +59,5 @@ group2 <- which(risk_group == "Low Risk")
 
 km_group(group1, group2, "Cox Risk Score")
 ```
+
 

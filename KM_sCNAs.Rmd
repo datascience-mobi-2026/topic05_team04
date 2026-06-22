@@ -404,8 +404,8 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
 Zooming in on specific region:
 ```{r}
 chr_focus <- "19"
-start_focus <- 0
-end_focus <- 100000000
+start_focus <- 10000000
+end_focus <- 60000000
 
 results_focus <- results_genome[
   results_genome$chr == chr_focus &
@@ -432,7 +432,7 @@ Cluster 2 --> Chromosome 4 --> 50 000 000 - 83 000 000--> Amplification = better
 Cluster 3 --> Chromosome 7 --> 99 500 000 - 101 500 000--> Amplification = worse survival -> SAP25
 Cluster 4 --> Chromosome 11 --> 0 - 12 000 000 --> Amplification = better survival -> NAP1L4
 Cluster 5 --> Chromosome 16 --> 29 000 000 - 32 000 000 --> Amplification = worse survival -> BCL7C
-Cluster 6 --> Chromosome 19 --> 28 000 000 - 32 000 000 --> Amplification = worse survival -> POP4
+Cluster 6 --> Chromosome 19 --> 28 000 000 - 45 000 000 --> Amplification = worse survival -> POP4
 
 Investigating link to expression for spike genes:
 ```{r}
@@ -468,9 +468,9 @@ km_scna("NAP1L4")
 
 ```{r}
 library(corrplot)
-chr_focus <- "7"
-start_focus <- 95000000
-end_focus <- 105000000
+chr_focus <- "19"
+start_focus <- 28000000
+end_focus <- 32000000
 
 results_focus <- results_genome[
   results_genome$chr == chr_focus &
@@ -492,14 +492,164 @@ plot(hclust_result,
      xlab = "", ylab = "Distance",
      cex = 0.7)
 
-# mean_cor <- rowMeans(cor_matrix, na.rm = TRUE)
-# sort(mean_cor, decreasing = TRUE)
-# 
-# barplot(sort(mean_cor),
-#         las = 2,
-#         col = ifelse(sort(mean_cor) > 0.8, "firebrick", "steelblue"),
-#         main = paste0("sCNA Correlation - Mean: Chromosome 11 Cluster", chr_focus),
-#         ylab = "Mean Spearman Correlation")
+mean_cor <- rowMeans(cor_matrix, na.rm = TRUE)
+sort(mean_cor, decreasing = TRUE)
+
+barplot(sort(mean_cor),
+        las = 2,
+        col = ifelse(sort(mean_cor) > 0.8, "firebrick", "steelblue"),
+        main = paste0("sCNA Correlation - Mean: Chromosome 11 Cluster", chr_focus),
+        ylab = "Mean Spearman Correlation")
 ```
+Extract genes from each region:
+```{r}
+chr_focus2 <- "2"
+start_focus2 <- 0
+end_focus2 <- 88000000
+genes_cluster2 <- results_genome[
+  results_genome$chr == chr_focus2 &
+  results_genome$position >= start_focus2 &
+  results_genome$position <= end_focus2, 
+]
+sign_cluster2 <- genes_cluster2$gene[genes_cluster2$p_value < 0.05]
+
+chr_focus4 <- "4"
+start_focus4 <- 50000000
+end_focus4 <- 83000000
+genes_cluster4 <- results_genome[
+  results_genome$chr == chr_focus4 &
+  results_genome$position >= start_focus4 &
+  results_genome$position <= end_focus4, 
+]
+sign_cluster4 <- genes_cluster4$gene[genes_cluster4$p_value < 0.05]
+
+chr_focus7 <- "7"
+start_focus7 <- 99500000
+end_focus7 <- 101500000
+genes_cluster7 <- results_genome[
+  results_genome$chr == chr_focus7 &
+  results_genome$position >= start_focus7 &
+  results_genome$position <= end_focus7, 
+]
+sign_cluster7 <- genes_cluster7$gene[genes_cluster7$p_value < 0.05]
+
+chr_focus11 <- "11"
+start_focus11 <- 0
+end_focus11 <- 88000000
+genes_cluster11 <- results_genome[
+  results_genome$chr == chr_focus11 &
+  results_genome$position >= start_focus11 &
+  results_genome$position <= end_focus11, 
+]
+sign_cluster11 <- genes_cluster11$gene[genes_cluster11$p_value < 0.05]
+
+chr_focus16 <- "16"
+start_focus16 <- 29000000
+end_focus16 <- 32000000
+genes_cluster16 <- results_genome[
+  results_genome$chr == chr_focus16 &
+  results_genome$position >= start_focus16 &
+  results_genome$position <= end_focus16, 
+]
+sign_cluster16 <- genes_cluster16$gene[genes_cluster16$p_value < 0.05]
+
+chr_focus19 <- "19"
+start_focus19 <- 28000000
+end_focus19 <- 45000000
+genes_cluster19 <- results_genome[
+  results_genome$chr == chr_focus19 &
+  results_genome$position >= start_focus19 &
+  results_genome$position <= end_focus19, 
+]
+sign_cluster19 <- genes_cluster19$gene[genes_cluster19$p_value < 0.05]
+
+sign_cluster2
+sign_cluster7
+sign_cluster11
+sign_cluster16
+sign_cluster19
+```
+
+Investigate if there are correlations among clusters:
+```{r}
+cluster_score_function <- function(gene_list) {
+  scna_vals <- sapply(gene_list, function(g) {
+    if (!g %in% gistic_thresholdedbygene$Gene.Symbol) return(rep(NA, ncol(gistic_thresholdedbygene) - 1))
+    as.numeric(gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -1])
+  })
+  rowMeans(scna_vals, na.rm = TRUE)
+}
+
+cluster_score2 <- cluster_score_function(sign_cluster2)
+cluster_score4 <- cluster_score_function(sign_cluster4)
+cluster_score7 <- cluster_score_function(sign_cluster7)
+cluster_score11 <- cluster_score_function(sign_cluster11)
+cluster_score16 <- cluster_score_function(sign_cluster16)
+cluster_score19 <- cluster_score_function(sign_cluster19)
+
+cluster_matrix <- cbind(cluster_score2, cluster_score4, cluster_score7,
+                        cluster_score11, cluster_score16, cluster_score19)
+colnames(cluster_matrix) <- paste0("Chr ", c(2, 4, 7, 11, 16, 19))
+
+cor_clusters <- cor(cluster_matrix, method = "spearman", use = "complete.obs")
+
+library(corrplot)
+corrplot(cor_clusters,
+         method = "color",
+         addCoef.col = "black",
+         tl.col = "black",
+         col = colorRampPalette(c("steelblue", "white", "firebrick"))(200),
+         mar = c(0, 0, 2, 0),
+         main = "Correlation between significant sCNA Clusters")
+```
+
+Investigate correlation of clusters with subtypes:
+```{r}
+cluster_scores_df <- as.data.frame(cluster_matrix)
+cluster_barcodes <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-1]), 1, 12)
+
+tumor_patient_ids <- substr(rownames(tumor_metadata), 1, 12)
+subtype <- tumor_metadata$'paper_Histological Type'
+
+matched_subtype <- subtype[match(cluster_barcodes, tumor_patient_ids)]
+
+p_vals_subtype <- sapply(1:6, function(i) {
+  escc_vals <- cluster_matrix[matched_subtype == "ESCC", i]
+  eac_vals  <- cluster_matrix[matched_subtype == "AC", i]
+  tryCatch(t.test(escc_vals, eac_vals)$p.value, error = function(e) NA)
+})
+
+names(p_vals_subtype) <- paste0("Chr ", c(2, 4, 7, 11, 16, 19))
+print(p_vals_subtype)
+
+mean_diff <- sapply(1:6, function(i) {
+  escc_vals <- cluster_matrix[matched_subtype == "ESCC", i]
+  eac_vals  <- cluster_matrix[matched_subtype == "AC", i]
+  mean(escc_vals, na.rm = TRUE) - mean(eac_vals, na.rm = TRUE)
+})
+
+color_group <- ifelse(p_vals_subtype >= 0.05, "Not significant",
+                ifelse(mean_diff > 0, "Higher in ESCC", "Higher in EAC"))
+
+names(color_group) <- names(p_vals_subtype)
+
+barplot(-log10(p_vals_subtype),
+        col = ifelse(color_group == "Not significant", "grey70",
+              ifelse(color_group == "Higher in ESCC", "firebrick", "steelblue")),
+        las = 2,
+        ylab = "-log10(p-value)",
+        main = "Cluster sCNA Score: ESCC vs. EAC")
+abline(h = -log10(0.05), lty = 2, col = "darkgrey")
+legend("topright", legend = c("Higher in ESCC", "Higher in EAC", "Not significant"),
+       fill = c("firebrick", "steelblue", "grey70"), cex = 0.8)
+
+```
+```{r}
+BiocManager::install("maftools")
+library(maftools)
+
+data(famous_oncogenes)
+```
+
 
 
