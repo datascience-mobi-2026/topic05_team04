@@ -36,7 +36,7 @@ summary(log2fc)
 
 ```{r}
 # now running a t-test for every single gene to see if the difference is significant
-# this takes a while because there are 60000 genes
+# 60000 genes
 
 p_values <- apply(tpm_filtered, 1, function(gene_expr) {
   escc_expr <- gene_expr[escc_barcodes]
@@ -118,5 +118,120 @@ text(top_escc$log2fc, -log10(top_escc$p_adj), labels = top_escc$gene_name, cex =
 text(top_eac$log2fc, -log10(top_eac$p_adj), labels = top_eac$gene_name, cex = 0.7, pos = 4)
 
 dev.off()
+#What to do next? I'm gonna tak the egens that are most differently expressed and then see in the sCNA file to see if they're very mutated as well, then i can maybe connect the utation with the fact that they're most differently expressed 
+
+#I'll do it after the heatmap
+
 ```
+
+```{r}
+# heatmap of top 50 most significant genes
+# this shows the expression pattern across all patients visually
+
+# get top 50 most significant genes
+top_genes <- head(results[order(results$p_adj), "gene"], 50)
+
+# subset TPM matrix to those genes and only ESCC + EAC patients
+heatmap_matrix <- tpm_filtered[top_genes, c(escc_barcodes, eac_barcodes)]
+
+# log transform for better visualization
+heatmap_matrix <- log2(heatmap_matrix + 1)
+
+# add readable gene names as row names
+rownames(heatmap_matrix) <- results$gene_name[match(top_genes, results$gene)]
+
+# color bar on top to show which patients are ESCC and which are EAC
+col_colors <- ifelse(colnames(heatmap_matrix) %in% escc_barcodes, "darkgreen", "orange")
+
+# plot heatmap
+heatmap(as.matrix(heatmap_matrix),
+        ColSideColors = col_colors,
+        main = "Top 50 DEGs: ESCC vs EAC",
+        scale = "row",
+        labCol = NA)
+
+legend("topright", legend = c("ESCC", "EAC"), 
+       fill = c("darkgreen", "orange"))
+```
+
+
+```{r}
+# heatmap of top 50 DEGs, patients ordered by subtype
+heatmap_matrix <- tpm_filtered[top_genes, c(escc_barcodes, eac_barcodes)]
+heatmap_matrix <- log2(heatmap_matrix + 1)
+rownames(heatmap_matrix) <- results$gene_name[match(top_genes, results$gene)]
+
+col_order <- c(escc_barcodes, eac_barcodes)
+col_colors <- ifelse(col_order %in% escc_barcodes, "darkgreen", "orange")
+
+heatmap(as.matrix(heatmap_matrix[, col_order]),
+        ColSideColors = col_colors,
+        main = "Top 50 DEGs: ESCC vs EAC",
+        scale = "row",
+        labCol = NA,
+        Colv = NA,
+        col = colorRampPalette(c("steelblue", "white", "firebrick"))(100))
+
+legend("topright", legend = c("ESCC", "EAC"), 
+       fill = c("darkgreen", "orange"))
+#SunnaryL the two subtypes are clearly distinct from one and other 
+
+```
+
+```{r}
+pca_df$TMB <- sample_summary$total[match(pca_df$short_ID, 
+              substr(sample_summary$Tumor_Sample_Barcode, 1, 12))]
+
+boxplot(TMB ~ subtype, data = pca_df,
+        col = c("orange", "darkgreen"),
+        main = "TMB by subtype",
+        xlab = "Subtype",
+        ylab = "Number of mutations")
+
+t.test(TMB ~ subtype, data = pca_df)
+
+pdf("TMB_by_subtype.pdf", width = 10, height = 6)
+
+boxplot(TMB ~ subtype, data = pca_df,
+        col = c("orange", "darkgreen"),
+        main = "TMB by subtype",
+        xlab = "Subtype",
+        ylab = "Number of mutations",
+        ylim = c(0, 350),
+        outline = FALSE)
+
+dev.off()
+
+#rdespite the clear transcriptomicj differences beteen ESCC and EAC, their overall mutational burden is not significantly different (p = 0.068). The differences between the subtypes are driven more by the type of mutations rather than the number of mutations.
+```
+
+```{r}
+#Next i want to see if the top DEG's from the volcano plot have a distinct mutation pattern
+
+top_degs50 <- head(results[order(results$p_adj), "gene_name"], 50)
+
+maf_topdeg <- maf_data[maf_data$Hugo_Symbol %in% top_degs50, ]
+
+maf_topdeg$subtype <- pca_df$subtype[match(substr(maf_topdeg$Tumor_Sample_Barcode, 1, 12), pca_df$short_ID)]
+
+mutation_counts <- table(maf_topdeg$Hugo_Symbol, maf_topdeg$subtype)
+mutation_counts
+
+#ok, point mutations aren't driving differences
+
+```
+
+```{r}
+# fisher test for each gene in top 50
+fisher_results <- apply(mutation_counts, 1, function(x) {
+  # make a 2x2 table: mutated vs not mutated, ESCC vs EAC
+  n_eac <- sum(pca_df$subtype == "EAC", na.rm = TRUE)
+  n_escc <- sum(pca_df$subtype == "ESCC", na.rm = TRUE)
+  mat <- matrix(c(x[1], n_eac - x[1], x[2], n_escc - x[2]), nrow = 2)
+  fisher.test(mat)$p.value
+})
+
+fisher_results
+```
+
 

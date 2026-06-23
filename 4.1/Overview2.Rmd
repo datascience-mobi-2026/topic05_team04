@@ -32,6 +32,7 @@ table(sample_summary$TMB_group)
 ```
 
 ```{r}
+
 dim(tpm_matrix)
 colnames(tpm_matrix)
 # there are more patients here than in MAF ID numbers, meaning some patients have multiple samples
@@ -182,7 +183,7 @@ legend("topright", legend = c("ESCC", "EAC"), col = c("darkgreen", "orange"), pc
 
 par(mfrow = c(1, 1))
 # conclusion: TMB doesn't separate patients in expression space, but subtype does
-# PC1 is basically capturing the ESCC vs EAC difference
+# the reason it looks clustered might be because the ESCC and EAC snuck in 
 ```
 
 
