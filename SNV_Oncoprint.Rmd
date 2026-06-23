@@ -718,6 +718,7 @@ tmb_combined_plot / (combined_oncoprint_plot | sample_combined_bar) +
   plot_layout(heights = c(1, 4), widths = c(4, 1), guides = "collect") & 
   theme(legend.position = "bottom")
 ```
+
 Things for Amina:
 Calculating a "Burden Score" per patient per relevant pathway. How many genes in each pathway have a SNV or a sCNA??? Per patient there is a vector with 5 scores (1 for each pathway)
 From Subproject 1:Mutation-Matrix for the relevant genes per patient. Results from Fisher Exact Test. Which patients are ESCC and which EAC? 
