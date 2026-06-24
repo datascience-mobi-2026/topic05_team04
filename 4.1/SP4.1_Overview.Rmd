@@ -108,7 +108,7 @@ summary_table <- data.frame(
   Counts = c('185', '198', '184', '13', '1', '183', '2', '15')
 )
 summary_table
-```
+```e
 
 
 

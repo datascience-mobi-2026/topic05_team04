@@ -1,5 +1,300 @@
----
-title: "4.3-4"
+c---
+title: "SP4.3 and SP4.4 - Pathway Burden vs Pathway Activity"
 output: html_document
 ---
 
+In this part of the project we want to connect the mutation data from SP1 (Konsti) and the copy number data from SP2 (Lilli) to our own expression data. The idea is to check whether patients who have more genomic damage in a specific biological pathway also show higher or lower transcriptional activity in that same pathway. We call the genomic damage the "Burden Score" and the expression level the "Activity Score". We do this separately for ESCC and AC because we know from SP4.2 that the two subtypes are very different at the expression level, and from the TCGA 2017 paper we know they also differ in which genes are recurrently mutated.
+
+The five pathways we look at come from grouping the recurrently mutated genes in the oncoprint (SP1) by biological function: Chromatin Remodeling, RTK/PI3K signaling, Cell Cycle, WNT/Cadherin, and NOTCH signaling. The target genes used to calculate the Activity Score for the Chromatin pathway (EZH2, MYC, TP63, CDKN2A) were also the top differentially expressed genes from SP4.2, which connects the two subprojects directly.
+
+```{r setup, message=FALSE, warning=FALSE}
+library(ggplot2)
+library(dplyr)
+```
+
+```{r}
+# first we define which genes belong to which pathway
+# these come from the oncoprint in SP1 grouped by function
+gene_info <- as.data.frame(rowData(data_se))[, c("gene_id", "gene_name")]
+
+pathways_sp4 <- list(
+  Chromatin = c("KMT2D", "ARID1A", "SMARCA4", "ASXL3", "EP300"),
+  RTK_PI3K  = c("ERBB2", "ERBB4", "PIK3CA", "SMAD4"),
+  CellCycle = c("CDKN2A", "RB1"),
+  WNT       = c("FAT3", "FAT4", "CDH11"),
+  NOTCH     = c("NOTCH1", "NOTCH3")
+)
+```
+
+The SNV matrix from Konsti (`oncoprint_matrix`) has values like "Missense_Mutation" or "Frame_Shift_Del" or "None". We just want to know: is there a mutation yes or no? So we turn everything that is not "None" into TRUE. We trim barcodes to 12 characters (patient level) to match across all three data sources consistently.
+
+```{r}
+# turn mutation types into TRUE/FALSE - anything that is not "None" = mutation present
+snv_binary <- oncoprint_matrix != "None"
+
+# trim to 12 characters = patient-level barcode (TCGA-XX-XXXX)
+# this is the standard truncation used in SP4.1 and SP4.2
+colnames(snv_binary) <- substr(colnames(snv_binary), 1, 12)
+```
+
+The CNA matrix from Lilli (`scna_matrix_aligned`) has values "Deletion", "Amplification", or "Normal". Same idea - we just want TRUE/FALSE.
+
+```{r}
+# same thing for the CNA matrix - anything not "Normal" = copy number change present
+cna_binary <- scna_matrix_aligned != "Normal"
+
+# also trim to 12 characters for consistency
+colnames(cna_binary) <- substr(colnames(cna_binary), 1, 12)
+```
+
+Not all patients have both SNV and CNA data available. We find the overlap and filter both matrices down to only those patients and genes that appear in both.
+
+```{r}
+# find patients that are in both datasets
+common_patients <- intersect(colnames(snv_binary), colnames(cna_binary))
+cat("patients in both datasets:", length(common_patients), "\n")
+
+# find genes that are in both datasets
+common_genes <- intersect(rownames(snv_binary), rownames(cna_binary))
+cat("genes in both datasets:", length(common_genes), "\n")
+
+# filter both matrices to only keep the shared patients and genes
+snv_binary <- snv_binary[common_genes, common_patients]
+cna_binary <- cna_binary[common_genes, common_patients]
+
+# sanity check: rows and columns must be in the same order
+stopifnot(all(rownames(snv_binary) == rownames(cna_binary)))
+stopifnot(all(colnames(snv_binary) == colnames(cna_binary)))
+```
+
+A gene is counted as "altered" if it has EITHER a mutation OR a copy number change. We combine both matrices with a logical OR.
+
+```{r}
+# gene counts as "hit" if there is a SNV or a CNA or both
+combined_hits <- snv_binary | cna_binary
+
+# quick look at how many patients are affected per gene
+rowSums(combined_hits)
+```
+
+Now we calculate the Burden Score. For each patient and each pathway, we simply count how many genes in that pathway are altered in that patient.
+
+```{r}
+# create a dataframe to store the burden scores, one row per patient
+burden_scores <- data.frame(Patient = colnames(combined_hits))
+
+for (pw in names(pathways_sp4)) {
+  
+  # some pathway genes might not be in the oncoprint so we only use the ones that are
+  genes_available <- pathways_sp4[[pw]][pathways_sp4[[pw]] %in% rownames(combined_hits)]
+  cat(pw, "- using", length(genes_available), "out of", length(pathways_sp4[[pw]]), "genes\n")
+  
+  # skip pathway if no genes are available at all
+  if (length(genes_available) == 0) {
+    burden_scores[[pw]] <- NA
+    next
+  }
+  
+  # count how many of those genes are altered per patient
+  burden_scores[[pw]] <- colSums(combined_hits[genes_available, , drop = FALSE])
+}
+
+head(burden_scores)
+```
+
+We add the subtype (ESCC or AC) to the burden scores dataframe using the clinical metadata. We trim both sides to 12 characters for consistent matching.
+
+```{r}
+# match patients to their subtype using the clinical metadata
+# trim both to 12 characters (patient-level barcode) for consistent matching
+burden_scores$subtype <- sample_metadata$paper_Histological.Type[
+  match(
+    substr(burden_scores$Patient, 1, 12),
+    substr(sample_metadata$bcr_patient_barcode, 1, 12)
+  )
+]
+
+# check how many patients per subtype
+table(burden_scores$subtype, useNA = "always")
+```
+
+For the Activity Score we pick a small set of known downstream target genes for each pathway and average their expression. Before averaging we z-score normalize each gene across all patients so that genes with very high absolute expression don't dominate. The target genes for the Chromatin pathway (EZH2, MYC, TP63, CDKN2A) are the same as the top DEGs we found in SP4.2.
+
+```{r}
+# downstream target genes for each pathway
+# chromatin targets are also top DEGs from SP4.2 which connects the two subprojects
+target_genes <- list(
+  Chromatin = c("EZH2", "MYC", "TP63", "CDKN2A"),
+  RTK_PI3K  = c("AKT1", "MTOR", "EGFR"),
+  CellCycle = c("E2F1", "CCNE1", "CDK4", "CDKN1A"),
+  WNT       = c("CTNNB1", "AXIN2", "CCND1"),
+  NOTCH     = c("HES1", "HEY1")
+)
+
+# function to get ensembl IDs from gene names
+# gene_info comes from rowData(data_se) and has both gene_id and gene_name
+get_ensembl_ids <- function(gene_names) {
+  gene_info$gene_id[gene_info$gene_name %in% gene_names]
+}
+
+# trim TPM column names to 12 characters to match burden_scores
+tpm_short <- tpm_filtered
+colnames(tpm_short) <- substr(colnames(tpm_short), 1, 12)
+
+# simple z-score function applied row-wise (per gene across all patients)
+zscore_normalize <- function(x) {
+  (x - mean(x, na.rm = TRUE)) / sd(x, na.rm = TRUE)
+}
+
+# calculate activity score for each pathway
+activity_scores <- data.frame(Patient = colnames(tpm_short))
+
+for (pw in names(target_genes)) {
+  
+  ensembl_ids <- get_ensembl_ids(target_genes[[pw]])
+  ensembl_ids <- ensembl_ids[ensembl_ids %in% rownames(tpm_short)]
+  cat(pw, "- found", length(ensembl_ids), "target genes in TPM matrix\n")
+  
+  if (length(ensembl_ids) == 0) next
+  
+  expr_subset  <- tpm_short[ensembl_ids, , drop = FALSE]
+  expr_zscored <- t(apply(expr_subset, 1, zscore_normalize))
+  activity_scores[[pw]] <- colMeans(expr_zscored, na.rm = TRUE)
+}
+
+head(activity_scores)
+```
+
+Now we merge burden and activity scores into one dataframe.
+
+```{r}
+# merge by patient barcode
+combined <- merge(
+  burden_scores,
+  activity_scores,
+  by = "Patient",
+  suffixes = c("_burden", "_activity")
+)
+
+cat("total patients after merge:", nrow(combined), "\n")
+table(combined$subtype, useNA = "always")
+```
+
+We run Spearman correlation between burden and activity for each pathway, separately for ESCC and AC. We use Spearman instead of Pearson because the burden scores are discrete counts and the activity scores are not normally distributed.
+
+```{r}
+pathways <- c("Chromatin", "RTK_PI3K", "CellCycle", "WNT", "NOTCH")
+
+# build cor_df directly from the loop instead of hardcoding values
+cor_results <- list()
+
+for (pw in pathways) {
+  
+  escc_data <- combined[!is.na(combined$subtype) & combined$subtype == "ESCC", ]
+  ac_data   <- combined[!is.na(combined$subtype) & combined$subtype == "AC", ]
+  
+  burden_col   <- paste0(pw, "_burden")
+  activity_col <- paste0(pw, "_activity")
+  
+  cor_escc <- cor.test(escc_data[[burden_col]], escc_data[[activity_col]], method = "spearman")
+  cor_ac   <- cor.test(ac_data[[burden_col]],   ac_data[[activity_col]],   method = "spearman")
+  
+  cat(pw, "\n")
+  cat("  ESCC: rho =", round(cor_escc$estimate, 3), "| p =", round(cor_escc$p.value, 3), "\n")
+  cat("  AC:   rho =", round(cor_ac$estimate, 3),   "| p =", round(cor_ac$p.value, 3),   "\n\n")
+  
+  cor_results[[length(cor_results) + 1]] <- data.frame(
+    Pathway = pw,
+    Subtype = "ESCC",
+    rho     = as.numeric(cor_escc$estimate),
+    p       = cor_escc$p.value
+  )
+  cor_results[[length(cor_results) + 1]] <- data.frame(
+    Pathway = pw,
+    Subtype = "AC",
+    rho     = as.numeric(cor_ac$estimate),
+    p       = cor_ac$p.value
+  )
+}
+
+cor_df <- do.call(rbind, cor_results)
+cor_df$Pathway <- factor(cor_df$Pathway, levels = pathways)
+```
+
+We build the long-format dataframe for the scatter plot.
+
+```{r}
+# reshape to long format for ggplot
+plot_df <- do.call(rbind, lapply(pathways, function(pw) {
+  data.frame(
+    Patient  = combined$Patient,
+    subtype  = combined$subtype,
+    burden   = combined[[paste0(pw, "_burden")]],
+    activity = combined[[paste0(pw, "_activity")]],
+    pathway  = pw
+  )
+}))
+
+plot_df <- plot_df[!is.na(plot_df$subtype), ]
+plot_df$pathway <- factor(plot_df$pathway, levels = pathways)
+```
+
+Each panel shows one pathway. ESCC patients are in steelblue and AC patients are in firebrick. The lines are linear regression fits just to make the trend easier to see visually (the actual statistics above are Spearman).
+
+```{r fig.width=12, fig.height=8}
+ggplot(
+  plot_df,
+  aes(x = burden, y = activity, color = subtype)
+) +
+  geom_point(
+    alpha    = 0.6,
+    size     = 2,
+    position = position_jitter(width = 0.08, height = 0)
+  ) +
+  facet_wrap(~ pathway, nrow = 2, scales = "free_x") +
+  scale_color_manual(values = c("ESCC" = "steelblue", "AC" = "firebrick")) +
+  scale_x_continuous(breaks = function(x) seq(floor(min(x)), ceiling(max(x)), by = 1)) +
+  labs(
+    x     = "Pathway burden score",
+    y     = "Pathway activity score (mean z-score)",
+    color = "Subtype"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    strip.background = element_rect(fill = "grey95"),
+    strip.text       = element_text(face = "bold"),
+    legend.position  = "bottom"
+  )
+```
+Die Punktwolken zeigen für alle fünf Pathways dasselbe Muster: keine erkennbare Steigung, egal ob man ESCC oder AC betrachtet. Die Punkte verteilen sich gleichmäßig um y=0 unabhängig vom Burden Score auf der x-Achse. Das bedeutet: ein Patient mit Burden Score 4 (vier mutierte Chromatin-Gene) hat keine systematisch höhere oder niedrigere Pathway-Aktivität als ein Patient mit Burden Score 0. Die Outlier (z.B. der eine RTK/PI3K-Punkt bei y≈4.5) sind vereinzelte Extremwerte, keine Tendenz.
+
+Heatmap of Spearman correlations across all pathways and subtypes.
+
+```{r fig.width=5, fig.height=4}
+ggplot(cor_df, aes(x = Subtype, y = Pathway, fill = rho)) +
+  geom_tile(color = "white", linewidth = 0.8) +
+  geom_text(
+    aes(label = sprintf("%.2f", rho)),
+    size     = 4,
+    fontface = "bold"
+  ) +
+  scale_fill_gradient2(
+    low      = "firebrick",
+    mid      = "white",
+    high     = "steelblue",
+    midpoint = 0,
+    limits   = c(-0.25, 0.25),
+    name     = expression(rho)
+  ) +
+  labs(
+    title    = "Correlation Between Pathway Burden and Activity",
+    subtitle = "Spearman rho, computed separately per subtype"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid   = element_blank(),
+    axis.title   = element_blank(),
+    plot.title   = element_text(face = "bold"),
+    legend.position = "right"
+  )
+```

@@ -4,6 +4,7 @@ output: html_document
 ---
 
 ```{r}
+
 library(maftools)
 esca_maf <- read.maf(maf = maf_data)
 
@@ -145,8 +146,8 @@ pca_df$TMB_group <- sample_summary$TMB_group[match(pca_df$short_ID,
                     substr(sample_summary$Tumor_Sample_Barcode, 1, 12))]
 
 # add histological subtype from clinical metadata
-pca_df$subtype <- sample_metadata$`paper_Histological Type - Oesophagus`[
-  match(pca_df$short_ID, substr(rownames(sample_metadata), 1, 12))]
+pca_df$subtype <- sample_metadata$paper_Histological.Type[
+  match(pca_df$short_ID, substr(sample_metadata$bcr_patient_barcode, 1, 12))]
 
 table(pca_df$subtype)
 ```
@@ -187,6 +188,9 @@ par(mfrow = c(1, 1))
 ```
 
 
+```{r}
+table(pca_df$subtype)
+```
 
 
 
