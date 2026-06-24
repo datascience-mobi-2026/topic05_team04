@@ -6,6 +6,7 @@ date: "2026-05-17"
 
 Read MAF data file and save it under maf_data. Representation of the first few rows/columns of the dataframe as a brief ovearview.
 ```{r}
+top20_mutationfrequency <- c("TP53", "NFE2L2", "PIK3CA", "ARID1A", "NOTCH1", "CDKN2A", "SMAD4", "KMT2D", "ERBB2", "SMARCA4", "NOTCH3", "FAT3", "FAT4", "EP300", "CDH11", "KMT2C", "ERBB4", "ASXL3", "PRKDC", "SPTA1")
 library(maftools)
 maf_data <- readRDS("maf_data.rds")
 library(DT)
@@ -405,11 +406,11 @@ important_genes_top <- unique(c(
   top_hits$gene1,
   top_hits$gene2
 ))
-
 labels <- matrix(
   "",
   nrow = nrow(score_matrix),
-  ncol = ncol(score_matrix)
+  ncol = ncol(score_matrix),
+  dimnames = list(rownames(score_matrix), colnames(score_matrix))
 )
 
 for(k in 1:nrow(significant_fisher_results_raw)) {
@@ -435,6 +436,7 @@ pheatmap(
 ```{r}
 #ÜBERPRÜFENNNNN code von claude
 # create odds ratio matrix
+
 or_matrix <- matrix(1, nrow = 20, ncol = 20,
                     dimnames = list(genes, genes))
 
@@ -841,80 +843,51 @@ gistic_relevant
 
 Chromatin Remodeling für Amina:
 ```{r}
-chromatin_genes <- c(
-  "KMT2D",
-  "ARID1A",
-  "SMARCA4",
-  "ASXL3",
-  "EP300"
-)
-
-chromatin_mutations <- oncoprint_matrix[
-  rownames(oncoprint_matrix) %in% chromatin_genes,
-]
+chromatin_genes <- c("KMT2D", "ARID1A", "SMARCA4", "ASXL3", "EP300")
 
 chromatin_binary <- (
-  oncoprint_matrix[
-    rownames(oncoprint_matrix) %in% chromatin_genes,
-  ] != "None"
+  oncoprint_matrix[rownames(oncoprint_matrix) %in% chromatin_genes, ] != "None"
 )
-
-dim(chromatin_binary)
-rownames(chromatin_binary)
 
 chromatin_burden <- colSums(chromatin_binary)
 
 chromatin_group <- ifelse(
-  chromatin_burden == 0,
-  "0",
-  ifelse(
-    chromatin_burden == 1,
-    "1",
-    "2+"
-  )
+  chromatin_burden == 0, "0",
+  ifelse(chromatin_burden == 1, "1", "2+")
 )
-
-chromatin_group <- factor(
-  chromatin_group,
-  levels = c("0","1","2+")
-)
+chromatin_group <- factor(chromatin_group, levels = c("0","1","2+"))
 
 chromatin_fisher <- fisher_summary[
   fisher_summary$gene1 %in% chromatin_genes &
-  fisher_summary$gene2 %in% chromatin_genes,
-]
+  fisher_summary$gene2 %in% chromatin_genes, ]
 
 chromatin_gistic <- gistic_thresholdedbygene[
-  gistic_thresholdedbygene$Gene.Symbol %in%
-  chromatin_genes,
-]
-
+  gistic_thresholdedbygene$Gene.Symbol %in% chromatin_genes, ]
 rownames(chromatin_gistic) <- chromatin_gistic$Gene.Symbol
 
-chromatin_gistic_matrix <- chromatin_gistic[
-  ,
-  !colnames(chromatin_gistic) %in%
-    c("Gene.Symbol","Locus.ID","Cytoband")
-]
+chromatin_gistic_matrix <- as.matrix(
+  chromatin_gistic[ , !colnames(chromatin_gistic) %in% c("Gene.Symbol","Locus.ID","Cytoband")]
+)
 
-chromatin_gistic_matrix <- as.matrix(chromatin_gistic_matrix)
+# fix colnames to match oncoprint format
+colnames(chromatin_gistic_matrix) <- gsub("\\.", "-", colnames(chromatin_gistic_matrix))
+colnames(chromatin_gistic_matrix) <- substr(colnames(chromatin_gistic_matrix), 1, 16)
 
+# binary: any amplification or deletion
+chromatin_gistic_binary <- chromatin_gistic_matrix != "0"
+
+# SNV vs CNA frequency per gene
 snv_freq_chromatin <- rowSums(chromatin_binary)
-
-chromatin_gistic_binary <- abs(chromatin_gistic_matrix) > 0
-
 cna_freq_chromatin <- rowSums(chromatin_gistic_binary)
 
-all(
-  rownames(chromatin_binary) ==
-  rownames(chromatin_gistic_binary)
-)
+# align to common patients
+common_patients <- intersect(colnames(chromatin_binary), colnames(chromatin_gistic_binary))
+chromatin_binary_aligned <- chromatin_binary[, common_patients]
+chromatin_gistic_aligned <- chromatin_gistic_binary[, common_patients]
 
-chromatin_combined <- chromatin_binary |
-                      chromatin_cna_binary
-
-combined_burden <- colSums(
-  chromatin_combined
-)
+# combine SNV + CNA
+chromatin_combined <- chromatin_binary_aligned | chromatin_gistic_aligned
+combined_burden <- colSums(chromatin_combined)
 ```
+
 

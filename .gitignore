@@ -3,3 +3,6 @@
 .RData
 .Ruserdata
 .positai
+data_se.rds
+*.rds
+*.RData
