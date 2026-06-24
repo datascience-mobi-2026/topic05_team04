@@ -11,7 +11,7 @@ escc_barcodes <- matched_tpm_cols[substr(matched_tpm_cols, 1, 12) %in%
                  pca_df$short_ID[pca_df$subtype == "ESCC"]]
 
 eac_barcodes <- matched_tpm_cols[substr(matched_tpm_cols, 1, 12) %in% 
-                pca_df$short_ID[pca_df$subtype == "EAC"]]
+                pca_df$short_ID[pca_df$subtype == "AC"]]
 
 tpm_escc <- tpm_filtered[, escc_barcodes]
 tpm_eac <- tpm_filtered[, eac_barcodes]
