@@ -132,7 +132,7 @@ tumor_long$Sample <- factor(tumor_long$Sample, levels = levels(tumor_instability
 # plot
 ggplot(tumor_long, aes(x = Sample, y = pct, fill = cnv_type)) +
   geom_col(position = "stack") +
-  scale_fill_manual(values = c("Gain" = "#FFB3C1", "Loss" = "#AED9E0")) +
+  scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue")) +
   theme_minimal(base_size = 7) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1, size = 4)) +
   labs(title    = "Genomic Instability per Patient",
@@ -201,7 +201,7 @@ ggplot(bins, aes(x = bin, y = freq_plot, fill = cnv_type)) +
   geom_hline(yintercept = 0, color = "black", linewidth = 0.4) +
   # vertical dashed lines at chromosome boundaries
   geom_vline(xintercept = chr_lengths$offset, color = "grey60", linewidth = 0.3, linetype = "dashed") +
-  scale_fill_manual(values = c("Gain" = "#FFB3C1", "Loss" = "#AED9E0"), name = "CNV Type") +
+  scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue"), name = "CNV Type") +
   # x-axis: chromosome names at midpoints
   scale_x_continuous(breaks = chr_lengths$mid,
                      labels = chr_lengths$Chromosome,
