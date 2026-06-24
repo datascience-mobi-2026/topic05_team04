@@ -3,3 +3,50 @@ title: "4.5"
 output: html_document
 ---
 
+Compute correlation between sCNA and expression for all genes:
+```{r}
+gistic_barcodes <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-1]), 1, 12)
+tumor_patient_ids <- substr(rownames(tumor_metadata), 1, 12)
+gene_symbols_common <- intersect(gistic_allbygene$Gene.Symbol, rowData(data_se)$gene_name)
+
+cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
+  
+  gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == g][1]
+  if (is.na(gene_id) || !gene_id %in% rownames(tpm_tumor_coding)) return(NULL)
+  
+  scna_vals <- as.numeric(gistic_allbygene[
+  gistic_allbygene$Gene.Symbol == g, -1])
+  scna_barcodes <- substr(gsub("\\.", "-", 
+                          colnames(gistic_allbygene)[-1]), 1, 12)
+  
+  expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
+  
+  matched_idx <- match(expr_barcodes, scna_barcodes)
+  scna_matched <- scna_vals[matched_idx]
+  
+  if (sum(!is.na(scna_matched)) < 10) return(NULL)
+  
+  cor_test <- tryCatch(
+    cor.test(scna_matched, as.numeric(expr_vals), method = "spearman"),
+    error = function(e) NULL
+  )
+  if (is.null(cor_test)) return(NULL)
+  
+  data.frame(
+    gene = g,
+    correlation = cor_test$estimate,
+    p_value = cor_test$p.value
+  )
+}))
+```
+
+```{r}
+hist(cor_results$correlation,
+     breaks = 50,
+     main = "sCNA-Expression Correlation: All Genes",
+     xlab = "Spearman Correlation (sCNA vs. Expression)",
+     col = "steelblue")
+abline(v = 0, lty = 2, col = "darkgrey")
+```
+
