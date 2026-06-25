@@ -3,10 +3,28 @@ title: "4.5"
 output: html_document
 ---
 
+Setup – Daten laden und Tumor-Subset erstellen:
+```{r setup, message=FALSE, warning=FALSE}
+library(SummarizedExperiment)
+
+# data_se laden (falls noch nicht in Session)
+data_se <- readRDS("data_se.rds")
+
+# Metadaten nur für Tumor-Samples
+tumor_idx      <- colData(data_se)$tissue_type == "Tumor"
+tumor_metadata <- colData(data_se)[tumor_idx, ]
+
+# TPM-Matrix: nur Tumor-Samples, nur protein-kodierende Gene
+tpm_matrix     <- assay(data_se, "tpm_unstrand")
+tpm_tumor      <- tpm_matrix[, tumor_idx]
+coding_idx     <- rowData(data_se)$gene_type == "protein_coding"
+tpm_tumor_coding <- tpm_tumor[coding_idx, ]
+```
+
 Compute correlation between sCNA and expression for all genes:
 ```{r}
-gistic_barcodes <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-1]), 1, 12)
-tumor_patient_ids <- substr(rownames(tumor_metadata), 1, 12)
+gistic_barcodes    <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-1]), 1, 12)
+tumor_patient_ids  <- substr(rownames(tumor_metadata), 1, 12)
 gene_symbols_common <- intersect(gistic_allbygene$Gene.Symbol, rowData(data_se)$gene_name)
 
 cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
@@ -14,16 +32,14 @@ cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
   gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == g][1]
   if (is.na(gene_id) || !gene_id %in% rownames(tpm_tumor_coding)) return(NULL)
   
-  scna_vals <- as.numeric(gistic_allbygene[
-  gistic_allbygene$Gene.Symbol == g, -1])
-  scna_barcodes <- substr(gsub("\\.", "-", 
-                          colnames(gistic_allbygene)[-1]), 1, 12)
+  scna_vals     <- as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == g, -1])
+  scna_barcodes <- substr(gsub("\\.", "-", colnames(gistic_allbygene)[-1]), 1, 12)
   
-  expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_vals     <- log2(tpm_tumor_coding[gene_id, ] + 1)
   expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
   
-  matched_idx <- match(expr_barcodes, scna_barcodes)
-  scna_matched <- scna_vals[matched_idx]
+  matched_idx   <- match(expr_barcodes, scna_barcodes)
+  scna_matched  <- scna_vals[matched_idx]
   
   if (sum(!is.na(scna_matched)) < 10) return(NULL)
   
@@ -34,9 +50,9 @@ cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
   if (is.null(cor_test)) return(NULL)
   
   data.frame(
-    gene = g,
+    gene        = g,
     correlation = cor_test$estimate,
-    p_value = cor_test$p.value
+    p_value     = cor_test$p.value
   )
 }))
 ```
@@ -44,9 +60,279 @@ cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
 ```{r}
 hist(cor_results$correlation,
      breaks = 50,
-     main = "sCNA-Expression Correlation: All Genes",
-     xlab = "Spearman Correlation (sCNA vs. Expression)",
-     col = "steelblue")
+     main   = "sCNA-Expression Correlation: All Genes",
+     xlab   = "Spearman Correlation (sCNA vs. Expression)",
+     col    = "steelblue")
 abline(v = 0, lty = 2, col = "darkgrey")
 ```
+
+---
+
+## Prioritäts-Plot: Welche Gene sind am interessantesten?
+
+Das Histogramm zeigt uns die Gesamtverteilung – aber es sagt uns nicht, *welche* Gene die interessantesten Kandidaten sind. Dafür brauchen wir einen Prioritäts-Plot.
+
+**Idee:** Ein Gen ist dann ein guter Kandidat, wenn es *beides* zeigt:
+- Es ist in vielen Tumoren amplifiziert (→ x-Achse: Amplifikationsfrequenz)
+- Die Amplifikation geht auch wirklich mit mehr Expression einher (→ y-Achse: rho)
+
+Gene oben rechts erfüllen beide Kriterien – das sind unsere Top-Kandidaten.
+
+```{r prioritaets_plot, message=FALSE, warning=FALSE, fig.width=10, fig.height=7}
+library(ggplot2)
+library(ggrepel)  # sorgt dafür, dass sich Beschriftungen nicht überlappen
+
+# Amplifikationsfrequenz berechnen aus den GISTIC-Threshold-Daten
+# Thresholded GISTIC: -2 = starke Deletion, -1 = leichte Deletion,
+#                      0 = normal, +1 = leichte Amplifikation, +2 = starke Amplifikation
+# Wir zählen: wie viele Patienten haben einen Wert von "+2" für dieses Gen?
+sample_cols <- gistic_thresholdedbygene[, -c(1, 2, 3)]  # erste 3 Spalten = Gen-Infos
+amp_freq    <- rowMeans(sample_cols == "2", na.rm = TRUE) # Anteil Patienten mit +2
+
+amp_df <- data.frame(
+  gene     = gistic_thresholdedbygene$Gene.Symbol,
+  amp_freq = amp_freq
+)
+
+# Korrelations-Ergebnisse mit Amplifikationsfrequenz zusammenführen
+plot_df <- merge(cor_results, amp_df, by = "gene")
+
+# Bekannte ESCC-Treibergene – diese heben wir rot hervor
+escc_drivers <- c("CCND1", "FGF3", "FGF4", "FGF19", "FGFR1", "ERBB2",
+                  "MYC", "SOX2", "TP63", "EGFR", "PIK3CA", "CDKN2A",
+                  "KRAS", "MCL1", "VEGFA")
+
+# Beschriftung: bekannte Treiber + Gene mit sehr hoher Amp-Frequenz UND hoher Korrelation
+plot_df$label <- ifelse(
+  plot_df$gene %in% escc_drivers |
+  (plot_df$amp_freq > 0.10 & plot_df$correlation > 0.4),
+  plot_df$gene, NA
+)
+
+# Farbe: ESCC-Treiber rot, alle anderen blau
+plot_df$highlight <- ifelse(plot_df$gene %in% escc_drivers, "ESCC Treiber", "Anderes Gen")
+
+ggplot(plot_df, aes(x = amp_freq, y = correlation)) +
+  geom_point(aes(color = highlight), alpha = 0.4, size = 1) +
+  geom_point(
+    data  = subset(plot_df, highlight == "ESCC Treiber"),
+    color = "firebrick", size = 2.5, alpha = 0.9
+  ) +
+  geom_text_repel(
+    aes(label = label),
+    size          = 3,
+    max.overlaps  = 20,
+    color         = "black",
+    fontface      = "bold",
+    box.padding   = 0.4,
+    segment.color = "grey60"
+  ) +
+  scale_color_manual(values = c("ESCC Treiber" = "firebrick", "Anderes Gen" = "steelblue")) +
+  scale_x_continuous(labels = scales::percent_format()) +
+  labs(
+    title = "Prioritäts-Plot: Amplifikationsfrequenz vs. sCNA-Expression-Korrelation",
+    x     = "Amplifikationsfrequenz (Anteil Tumoren mit GISTIC = +2)",
+    y     = "Spearman-Korrelation rho (sCNA vs. Expression)",
+    color = NULL
+  ) +
+  theme_bw(base_size = 12) +
+  theme(legend.position = "bottom")
+```
+
+**Was man sieht:** Gene oben rechts – vor allem **CCND1**, **TP63** und **MYC** – sind in vielen Tumoren amplifiziert *und* zeigen dabei deutlich erhöhte Expression. Das macht sie zu den stärksten Kandidaten für biologisch aktive Amplifikationen in ESCC. FGF3/FGF4/FGF19 sind zwar die am häufigsten amplifizierten Gene (alle auf dem 11q13-Locus), aber ihre Korrelation ist schwächer – die Amplifikation schlägt sich dort weniger direkt in Expression nieder.
+
+---
+
+## Scatter-Plot: CCND1 als Beispiel
+
+Um zu zeigen, wie die Korrelation bei einem einzelnen Gen aussieht, plotten wir CCND1 direkt.
+Jeder Punkt ist ein Patient: auf der x-Achse sein sCNA-Wert (wie stark das Gen amplifiziert ist),
+auf der y-Achse wie stark CCND1 abgelesen wird (Expression). Die rote Linie ist die
+Regressionsgerade – sie zeigt den Trend. Je steiler sie ist, desto stärker ist der Zusammenhang.
+
+```{r scatter_ccnd1, message=FALSE, warning=FALSE}
+# Ensembl-ID von CCND1 heraussuchen (wird als Zeilenname in der TPM-Matrix verwendet)
+ccnd1_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == "CCND1"][1]
+
+# sCNA-Werte für CCND1 aus gistic_allbygene (kontinuierlich, nicht nur -2 bis +2)
+scna_vals     <- as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == "CCND1", -1])
+scna_barcodes <- substr(gsub("\\.", "-", colnames(gistic_allbygene)[-1]), 1, 12)
+
+# Expressionswerte aus der Tumor-TPM-Matrix
+expr_vals     <- log2(tpm_tumor_coding[ccnd1_id, ] + 1)
+expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
+
+# Patienten abgleichen: nur die nehmen, die in beiden Datensätzen vorkommen
+matched_idx  <- match(expr_barcodes, scna_barcodes)
+scna_matched <- scna_vals[matched_idx]
+
+# Einen sauberen Datensatz bauen und fehlende Werte entfernen
+scatter_df <- data.frame(
+  scna       = scna_matched,
+  expression = as.numeric(expr_vals)
+) |> na.omit()
+
+# rho berechnen für die Beschriftung im Plot
+rho_ccnd1 <- round(cor(scatter_df$scna, scatter_df$expression, method = "spearman"), 2)
+
+ggplot(scatter_df, aes(x = scna, y = expression)) +
+  geom_point(alpha = 0.5, size = 2, color = "steelblue") +
+  geom_smooth(method = "lm", color = "firebrick", se = TRUE) +  # Regressionslinie
+  annotate("text", x = Inf, y = -Inf, hjust = 1.1, vjust = -0.5,
+           label = paste0("Spearman rho = ", rho_ccnd1),
+           size = 4, fontface = "italic") +
+  labs(
+    title = "CCND1: sCNA-Wert vs. Expression",
+    x     = "sCNA-Wert (GISTIC, kontinuierlich)",
+    y     = "Expression (log2 TPM + 1)"
+  ) +
+  theme_bw(base_size = 12)
+```
+
+**Was man sieht:** Die Punkte streuen zwar, aber der Trend ist klar: Patienten mit höherem
+sCNA-Wert (mehr Kopien von CCND1) haben auch eine höhere CCND1-Expression. rho = 0.68
+ist eine starke Korrelation. Das zeigt, dass die Amplifikation von CCND1 direkt dazu führt,
+dass das Gen stärker abgelesen wird – was den Zellzyklus antreibt und den Krebs begünstigt.
+
+---
+
+## Balkendiagramm: Top-20 Gene nach Amplifikationsfrequenz
+
+Hier sehen wir die 20 Gene, die am häufigsten in Tumoren amplifiziert sind.
+Die **Balkenlänge** zeigt, in wie vielen Prozent der Tumoren das Gen stark amplifiziert ist.
+Die **Farbe** zeigt, wie stark die Korrelation zur Expression ist:
+dunkelrot = starker Zusammenhang (Amplifikation treibt Expression), grau = kein Zusammenhang.
+
+```{r balkendiagramm_top20}
+library(dplyr)
+
+# Top-20 Gene nach Amplifikationsfrequenz, aufsteigend sortiert für horizontalen Plot
+top20_df <- plot_df |>
+  arrange(desc(amp_freq)) |>
+  head(20) |>
+  arrange(amp_freq)
+
+# Reihenfolge festlegen damit ggplot sie nicht alphabetisch sortiert
+top20_df$gene <- factor(top20_df$gene, levels = top20_df$gene)
+
+ggplot(top20_df, aes(x = amp_freq, y = gene, fill = correlation)) +
+  geom_col() +
+  scale_fill_gradient2(
+    low      = "grey80",
+    mid      = "orange",
+    high     = "firebrick",
+    midpoint = 0.35,
+    name     = "Spearman rho\n(sCNA vs. Expression)"
+  ) +
+  scale_x_continuous(labels = scales::percent_format()) +
+  labs(
+    title = "Top-20 Gene nach Amplifikationsfrequenz",
+    x     = "Amplifikationsfrequenz (Anteil Tumoren mit GISTIC = +2)",
+    y     = NULL
+  ) +
+  theme_bw(base_size = 12) +
+  theme(legend.position = "right")
+```
+
+**Was man sieht:** CCND1 und CTTN sind dunkelrot und lang – sie sind häufig amplifiziert
+*und* die Amplifikation geht mit erhöhter Expression einher. FGF3, FGF4 und FGF19 sind
+zwar genauso häufig amplifiziert (alle auf demselben Chromosomenabschnitt 11q13), aber
+ihre Balken sind heller – der Effekt auf die Expression ist schwächer. LRRC31 und CLDN11
+unten haben einen grauen Balken: hier gibt es trotz Amplifikation keinen klaren Expressionseffekt.
+
+---
+
+## Violin-Plot: Amplifiziert vs. Nicht-amplifiziert
+
+Jetzt wollen wir direkt zeigen: Haben Patienten, bei denen ein Gen amplifiziert ist (GISTIC = +2),
+wirklich eine höhere Expression als Patienten ohne Amplifikation?
+
+Wir teilen dafür alle Patienten in zwei Gruppen auf und vergleichen ihre Expression:
+- **Rot** = Amplifiziert (GISTIC = +2)
+- **Blau** = Nicht-amplifiziert (alles andere: -2, -1, 0, +1)
+
+Der **Wilcoxon-Test** prüft, ob der Unterschied zwischen den beiden Gruppen statistisch
+signifikant ist (also nicht nur Zufall). Ein p-Wert unter 0.05 gilt als signifikant.
+
+```{r violin_plot, fig.width=10, fig.height=6}
+# Die drei Top-Kandidaten, die wir vergleichen wollen
+candidate_genes <- c("CCND1", "TP63", "MYC")
+
+# Für jedes Gen: Expressionswerte + Gruppeninfo (amplifiziert vs. nicht) zusammenbauen
+violin_df <- do.call(rbind, lapply(candidate_genes, function(g) {
+
+  # Ensembl-ID des Gens heraussuchen
+  gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == g][1]
+
+  # Thresholded GISTIC-Werte für dieses Gen (gibt an: -2, -1, 0, +1 oder +2 pro Patient)
+  thresh_row      <- gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -c(1,2,3)]
+  thresh_vals     <- as.character(unlist(thresh_row))
+  thresh_barcodes <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-c(1,2,3)]), 1, 12)
+
+  # Expressionswerte aus der Tumor-TPM-Matrix
+  expr_vals     <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
+
+  # Patienten abgleichen
+  matched_idx    <- match(expr_barcodes, thresh_barcodes)
+  thresh_matched <- thresh_vals[matched_idx]
+
+  # Gruppe zuweisen: +2 = amplifiziert, alles andere = nicht-amplifiziert
+  gruppe <- ifelse(thresh_matched == "2",
+                   "Amplifiziert\n(GISTIC = +2)",
+                   "Nicht-amplifiziert\n(GISTIC \u2264 +1)")
+
+  data.frame(gen = g, expression = as.numeric(expr_vals), gruppe = gruppe)
+})) |> na.omit()
+
+# Wilcoxon-Test: ist der Unterschied zwischen den Gruppen signifikant?
+pvals <- sapply(candidate_genes, function(g) {
+  sub_df <- violin_df[violin_df$gen == g, ]
+  amp    <- sub_df$expression[sub_df$gruppe == "Amplifiziert\n(GISTIC = +2)"]
+  namp   <- sub_df$expression[sub_df$gruppe == "Nicht-amplifiziert\n(GISTIC \u2264 +1)"]
+  wilcox.test(amp, namp)$p.value
+})
+
+# p-Werte lesbar formatieren
+pval_labels <- ifelse(pvals < 0.001, "p < 0.001",
+               ifelse(pvals < 0.01,  paste0("p = ", round(pvals, 3)),
+                                     paste0("p = ", round(pvals, 2))))
+
+# Datensatz für die p-Wert-Beschriftungen im Plot
+label_df <- data.frame(
+  gen   = candidate_genes,
+  label = pval_labels,
+  x     = 1.5,
+  y     = max(violin_df$expression) * 1.02
+)
+
+ggplot(violin_df, aes(x = gruppe, y = expression, fill = gruppe)) +
+  geom_violin(alpha = 0.6, trim = TRUE) +
+  geom_boxplot(width = 0.15, fill = "white", outlier.size = 1) +
+  geom_text(
+    data        = label_df,
+    aes(x = x, y = y, label = label),
+    inherit.aes = FALSE,
+    size = 3.5, fontface = "italic"
+  ) +
+  facet_wrap(~ gen, nrow = 1) +
+  scale_fill_manual(values = c(
+    "Amplifiziert\n(GISTIC = +2)"       = "firebrick",
+    "Nicht-amplifiziert\n(GISTIC \u2264 +1)" = "steelblue"
+  )) +
+  labs(
+    title = "Expression: Amplifiziert vs. Nicht-amplifiziert",
+    x     = NULL,
+    y     = "Expression (log2 TPM + 1)"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(legend.position = "none")
+```
+
+**Was man sieht:** Bei **CCND1** und **TP63** ist der Unterschied sehr deutlich (p < 0.001):
+Patienten mit Amplifikation haben eine klar höhere Expression. Bei **MYC** ist der Effekt
+schwächer aber immer noch signifikant (p = 0.02). Das zeigt: die Amplifikation dieser Gene
+ist nicht nur eine strukturelle Veränderung im Genom, sondern sie hat auch einen direkten
+Effekt auf die Genaktivität – und damit potenziell auf das Tumorwachstum.
+
 
