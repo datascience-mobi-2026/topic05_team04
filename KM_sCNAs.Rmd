@@ -498,6 +498,7 @@ df_spike11_expr
 
 ```{r}
 km_scna("HPCAL1")
+km_gene("HPCAL1")
 ```
 --> HPCAL1 significant, discussed as negative prognostic marker
 
