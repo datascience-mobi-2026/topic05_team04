@@ -315,31 +315,31 @@ neighboring[neighboring$gene_biotype == "protein_coding", ]
 ```
 
 ```{r}
-neighboring_genes <- neighboring$hgnc_symbol[neighboring$gene_biotype == "protein_coding"]
-neighboring_pos   <- neighboring$start_position[neighboring$gene_biotype == "protein_coding"]
-results_neighboring <- do.call(rbind, lapply(seq_along(neighboring_genes), function(i) {
-  g <- neighboring_genes[i]
-  if (!g %in% gistic_thresholdedbygene$Gene.Symbol) return(NULL)
-  p <- tryCatch(km_scna_logrank(g), error = function(e) NA_real_)
-  if (is.na(p)) return(NULL)
-  data.frame(
-    gene     = g,
-    position = neighboring_pos[i],
-    p_value  = p
-  )
-}))
-
-ggplot(results_neighboring, aes(x = position, y = -log10(p_value),
-                                 color = p_value < 0.05)) +
-  geom_point(size = 2) +
-  scale_color_manual(values = c("FALSE" = "steelblue", "TRUE" = "firebrick"),
-                     labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05")) +
-  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkgrey") +
-  labs(title = "Log-rank p-values: Chromosome 4",
-       x = "Chromosomal position (bp)",
-       y = "-log10(p-value)",
-       color = "Significance") +
-  theme_minimal()
+# neighboring_genes <- neighboring$hgnc_symbol[neighboring$gene_biotype == "protein_coding"]
+# neighboring_pos   <- neighboring$start_position[neighboring$gene_biotype == "protein_coding"]
+# results_neighboring <- do.call(rbind, lapply(seq_along(neighboring_genes), function(i) {
+#   g <- neighboring_genes[i]
+#   if (!g %in% gistic_thresholdedbygene$Gene.Symbol) return(NULL)
+#   p <- tryCatch(km_scna_logrank(g), error = function(e) NA_real_)
+#   if (is.na(p)) return(NULL)
+#   data.frame(
+#     gene     = g,
+#     position = neighboring_pos[i],
+#     p_value  = p
+#   )
+# }))
+# 
+# ggplot(results_neighboring, aes(x = position, y = -log10(p_value),
+#                                  color = p_value < 0.05)) +
+#   geom_point(size = 2) +
+#   scale_color_manual(values = c("FALSE" = "steelblue", "TRUE" = "firebrick"),
+#                      labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05")) +
+#   geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkgrey") +
+#   labs(title = "Log-rank p-values: Chromosome 4",
+#        x = "Chromosomal position (bp)",
+#        y = "-log10(p-value)",
+#        color = "Significance") +
+#   theme_minimal()
 ```
 
 
@@ -379,13 +379,15 @@ results_genome$color_group <- ifelse(
   results_genome$p_value >= 0.05, "Not significant",
   ifelse(results_genome$direction == 1, "Worse survival", "Better survival")
 )
-```
 
+chr_mid <- tapply(results_genome$genome_pos, results_genome$chr, mean)
+chr_mid <- chr_mid[chr_order[chr_order %in% names(chr_mid)]]
+```
 
 ```{r}
 ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
                             color = color_group)) +
-  geom_point(size = 0.5, alpha = 0.7) +
+  geom_point(size = 0.2, alpha = 0.7) +
   scale_color_manual(values = c("Not significant" = "grey",
                                 "Worse survival"  = "firebrick",
                                 "Better survival" = "steelblue")) +
@@ -400,6 +402,38 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
   theme(axis.text.x = element_text(size = 7))
 ```
 -> significant regions on chromosomes 2, 7, 16, 19 (worse survival) and 4, 11 (better survival)
+
+```{r}
+ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
+                            color = color_group)) +
+  geom_point(size = 0.2, alpha = 0.8) +
+  scale_color_manual(values = c("Not significant" = "grey",
+                                "Worse survival"  = "firebrick",
+                                "Better survival" = "steelblue")) +
+  scale_x_continuous(breaks = chr_mid, labels = names(chr_mid),
+                     expand = c(0.01, 0.01)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
+  geom_vline(xintercept = chr_offsets[-1], linetype = "dashed",
+             alpha = 0.25, color = "grey40", linewidth = 0.3) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", 
+             color = "grey30", linewidth = 0.4) +
+  labs(x = "Chromosome", y = expression(-log[10](italic(p)*"-value")),
+       title = "Genome-wide association of gene amplficiation with overall survival",
+       subtitle = "Logrank test per gene based on copy number status",
+       color = "Survival effect") +
+  theme_minimal(base_size = 12) +
+  theme(
+    axis.text.x = element_text(size = 8),
+    axis.text.y = element_text(size = 9),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_blank(),
+    plot.title = element_text(face = "plain", size = 14),
+    plot.subtitle = element_text(size = 10, color = "grey40"),
+    legend.position = "top",
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 9)
+  )
+```
 
 Zooming in on specific region:
 ```{r}
@@ -461,8 +495,9 @@ for (gene in spike_info11$hgnc_symbol) {
 df_spike11_expr <- df_spike11_expr[order(df_spike11_expr$pvalue),]
 df_spike11_expr
 ```
+
 ```{r}
-km_scna("NAP1L4")
+km_scna("HPCAL1")
 ```
 --> HPCAL1 significant, discussed as negative prognostic marker
 
