@@ -26,7 +26,7 @@ Repeat filtering without removing tumor samples:
 ```{r}
 gene_type <- rowData(data_se)$gene_type
 tpm_coding <- tpm_matrix[gene_type == "protein_coding", ]
-tpm_log <- log2(tpm_coding_nomt + 1)
+tpm_log <- log2(tpm_coding + 1)
 ```
 
 Perform PCA:
@@ -70,9 +70,9 @@ rownames(pca_result_ac_total$rotation) <- gene_names[rownames(pca_result_ac_tota
 
 pca_df_ac_total <- as.data.frame(pca_result_ac_total$x[, 1:2])
 variance <- summary(pca_result_ac_total)$importance[2, 1:2] * 100
-pca_df_ac_total$sample <- colData(data_se)$tissue_type[eac_with_healthy]
+pca_df_ac_total$Sample <- colData(data_se)$tissue_type[eac_with_healthy]
 
-ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = sample)) +
+ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = Sample)) +
   geom_point() +
     scale_color_manual(
     values = c(
@@ -85,6 +85,56 @@ ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = sample)) +
   ) +
   theme_minimal()
 ```
+```{r}
+pca_df_ac_total <- as.data.frame(pca_result_ac_total$x[, 1:2])
+variance <- summary(pca_result_ac_total)$importance[2, 1:2] * 100
+pca_df_ac_total$Sample <- colData(data_se)$tissue_type[eac_with_healthy]
+ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = Sample)) +
+  geom_point(size = 1, alpha = 0.85) +
+
+  stat_ellipse(
+    aes(fill = Sample),
+    geom = "polygon",
+    alpha = 0.15,
+    color = NA
+  ) +
+
+  scale_color_manual(values = c(
+    "Tumor" = "firebrick",
+    "Normal" = "steelblue"
+  )) +
+  scale_fill_manual(values = c(
+    "Tumor" = "firebrick",
+    "Normal" = "steelblue"
+  )) +
+
+  labs(
+    title = "Principal Component Analysis of EAC Expression Data",
+    x = paste0("PC1 (", round(variance[1], 1), "% variance)"),
+    y = paste0("PC2 (", round(variance[2], 1), "% variance)"),
+    color = "Sample type"
+  ) +
+
+  coord_equal() +
+
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 16
+    ),
+    axis.title = element_text(face = "bold"),
+    axis.text = element_text(color = "black"),
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(color = "grey90"),
+    axis.line = element_line(color = "black"),
+    legend.title = element_text(face = "bold"),
+    legend.position = "right"
+  )
+```
+
+
 Despite the low number of healthy samples, a separation of healthy and tumor samples by PC1 can be observed, proving their significant differences in expression. Loadings of PC1 can now be identified in order to gain some initial insight into which genes might be responsible for the properties of tumor cells compared to healthy cells in EAC. The results can later be compared to the genes identified through significance testing.
 
 Identify PC1 laodings:
@@ -234,12 +284,12 @@ patient_ids <- substr(colnames(tpm_tumor_matched), 1, 12)
 
 pdl1_df <- data.frame(
   patient    = rep(patient_ids, 2),
-  group      = c(rep("Tumor Tissue", length(tumor_samples_matched)),
+  Group      = c(rep("Tumor Tissue", length(tumor_samples_matched)),
                  rep("Healthy Tissue", length(healthy_samples_sorted))),
   expression = c(tpm_tumor_matched[pdl1_id, ], tpm_healthy[pdl1_id, ]) 
 )
 
-ggplot(pdl1_df, aes(x = patient, y = expression, fill = group)) +
+ggplot(pdl1_df, aes(x = patient, y = expression, fill = Group)) +
   geom_bar(stat = "identity", position = "dodge") +
   scale_fill_manual(values = c("Tumor Tissue"   = "firebrick",
                                "Healthy Tissue" = "steelblue")) +
