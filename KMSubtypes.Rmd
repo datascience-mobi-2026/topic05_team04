@@ -70,7 +70,6 @@ for (i in events_eac_clean) {
      dead <- sum(ddd_eac_ordered == i)
      prob_value <- prob_value * (1 - (dead / at_risk)) 
      at_risk <- at_risk - dead
-     test_liste[[length(test_liste) + 1]] <- i
      for (k in 1:dead) {
           surv_prob_eac[[length(surv_prob_eac) + 1]] <- prob_value
         }
