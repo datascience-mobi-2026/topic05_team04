@@ -182,14 +182,19 @@ ggplot(scatter_df, aes(x = scna, y = expression)) +
            label = paste0("Spearman rho = ", rho_inv_gene),
            size = 4, fontface = "italic") +
   labs(
-    title = paste0(inv_gene_name, " sCNA-value vs. expression"),
-    x     = "sCNA-value (GISTIC, continous)",
+    title = paste0(inv_gene_name, " sCNA-Value vs. Expression"),
+    x     = "sCNA-Value (GISTIC, continous)",
     y     = "Expression (log2 TPM + 1)"
   ) +
   theme_bw(base_size = 12)
 }
 scatterplot_correlation("CCND1")
 ```
+```{r}
+scatterplot_correlation("HPCAL1")
+```
+
+
 **Was man sieht:** Die Punkte streuen zwar, aber der Trend ist klar: Patienten mit höherem
 sCNA-Wert (mehr Kopien von CCND1) haben auch eine höhere CCND1-Expression. rho = 0.68
 ist eine starke Korrelation. Das zeigt, dass die Amplifikation von CCND1 direkt dazu führt,
