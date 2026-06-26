@@ -8,7 +8,7 @@ Setup – Daten laden und Tumor-Subset erstellen:
 library(SummarizedExperiment)
 
 # data_se laden (falls noch nicht in Session)
-data_se <- readRDS("data_se.rds")
+# data_se <- readRDS("data_se.rds")
 
 # Metadaten nur für Tumor-Samples
 tumor_idx      <- colData(data_se)$tissue_type == "Tumor"
@@ -43,10 +43,10 @@ cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
   
   if (sum(!is.na(scna_matched)) < 10) return(NULL)
   
-  cor_test <- tryCatch(
-    cor.test(scna_matched, as.numeric(expr_vals), method = "spearman"),
-    error = function(e) NULL
-  )
+cor_test <- tryCatch(
+  cor.test(scna_matched, as.numeric(expr_vals), method = "spearman", exact = FALSE),
+  error = function(e) NULL
+)
   if (is.null(cor_test)) return(NULL)
   
   data.frame(
@@ -150,16 +150,17 @@ Jeder Punkt ist ein Patient: auf der x-Achse sein sCNA-Wert (wie stark das Gen a
 auf der y-Achse wie stark CCND1 abgelesen wird (Expression). Die rote Linie ist die
 Regressionsgerade – sie zeigt den Trend. Je steiler sie ist, desto stärker ist der Zusammenhang.
 
-```{r scatter_ccnd1, message=FALSE, warning=FALSE}
+```{r}
 # Ensembl-ID von CCND1 heraussuchen (wird als Zeilenname in der TPM-Matrix verwendet)
-ccnd1_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == "CCND1"][1]
+scatterplot_correlation <- function(inv_gene_name) {
+inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene_name][1]
 
 # sCNA-Werte für CCND1 aus gistic_allbygene (kontinuierlich, nicht nur -2 bis +2)
-scna_vals     <- as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == "CCND1", -1])
+scna_vals     <- as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == inv_gene_name, -1])
 scna_barcodes <- substr(gsub("\\.", "-", colnames(gistic_allbygene)[-1]), 1, 12)
 
 # Expressionswerte aus der Tumor-TPM-Matrix
-expr_vals     <- log2(tpm_tumor_coding[ccnd1_id, ] + 1)
+expr_vals     <- log2(tpm_tumor_coding[inv_gene_id, ] + 1)
 expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
 
 # Patienten abgleichen: nur die nehmen, die in beiden Datensätzen vorkommen
@@ -171,24 +172,24 @@ scatter_df <- data.frame(
   scna       = scna_matched,
   expression = as.numeric(expr_vals)
 ) |> na.omit()
-
 # rho berechnen für die Beschriftung im Plot
-rho_ccnd1 <- round(cor(scatter_df$scna, scatter_df$expression, method = "spearman"), 2)
+rho_inv_gene <- round(cor(scatter_df$scna, scatter_df$expression, method = "spearman"), 2)
 
 ggplot(scatter_df, aes(x = scna, y = expression)) +
   geom_point(alpha = 0.5, size = 2, color = "steelblue") +
   geom_smooth(method = "lm", color = "firebrick", se = TRUE) +  # Regressionslinie
   annotate("text", x = Inf, y = -Inf, hjust = 1.1, vjust = -0.5,
-           label = paste0("Spearman rho = ", rho_ccnd1),
+           label = paste0("Spearman rho = ", rho_inv_gene),
            size = 4, fontface = "italic") +
   labs(
-    title = "CCND1: sCNA-Wert vs. Expression",
-    x     = "sCNA-Wert (GISTIC, kontinuierlich)",
+    title = paste0(inv_gene_name, " sCNA-value vs. expression"),
+    x     = "sCNA-value (GISTIC, continous)",
     y     = "Expression (log2 TPM + 1)"
   ) +
   theme_bw(base_size = 12)
+}
+scatterplot_correlation("CCND1")
 ```
-
 **Was man sieht:** Die Punkte streuen zwar, aber der Trend ist klar: Patienten mit höherem
 sCNA-Wert (mehr Kopien von CCND1) haben auch eine höhere CCND1-Expression. rho = 0.68
 ist eine starke Korrelation. Das zeigt, dass die Amplifikation von CCND1 direkt dazu führt,
