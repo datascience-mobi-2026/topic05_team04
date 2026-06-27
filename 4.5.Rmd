@@ -157,6 +157,7 @@ inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene_n
 
 # sCNA-Werte für CCND1 aus gistic_allbygene (kontinuierlich, nicht nur -2 bis +2)
 scna_vals     <- as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == inv_gene_name, -1])
+scna_vals[abs(scna_vals) < 0.06] <- NA
 scna_barcodes <- substr(gsub("\\.", "-", colnames(gistic_allbygene)[-1]), 1, 12)
 
 # Expressionswerte aus der Tumor-TPM-Matrix
@@ -186,7 +187,11 @@ ggplot(scatter_df, aes(x = scna, y = expression)) +
     x     = "sCNA-Value (GISTIC, continous)",
     y     = "Expression (log2 TPM + 1)"
   ) +
-  theme_bw(base_size = 12)
+  theme_bw(base_size = 12) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold"))
 }
 scatterplot_correlation("CCND1")
 ```
@@ -340,5 +345,6 @@ Patienten mit Amplifikation haben eine klar höhere Expression. Bei **MYC** ist 
 schwächer aber immer noch signifikant (p = 0.02). Das zeigt: die Amplifikation dieser Gene
 ist nicht nur eine strukturelle Veränderung im Genom, sondern sie hat auch einen direkten
 Effekt auf die Genaktivität – und damit potenziell auf das Tumorwachstum.
+
 
 
