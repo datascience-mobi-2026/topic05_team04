@@ -287,7 +287,72 @@ ggplot() +
   labs(title = paste0("Kaplan-Meier Curves: ", group_category), x = "Days", y = "Survival probability", color = group_category) +
   theme_minimal()
 ```
+Optic enhancement:
+```{r}
+ggplot() +
+  geom_step(
+    data = df_surv1,
+    aes(x = days_death, y = survival, color = "EAC"),
+    linewidth = 1.1,
+    direction = "hv"
+  ) +
+  geom_point(
+    data = df_cen1,
+    aes(x = days_cen, y = censoring),
+    shape = "I",
+    size = 2.5,
+    color = "black"
+  ) +
+  geom_step(
+    data = df_surv2,
+    aes(x = days_death, y = survival, color = "ESCC"),
+    linewidth = 1.1,
+    direction = "hv"
+  ) +
+  geom_point(
+    data = df_cen2,
+    aes(x = days_cen, y = censoring),
+    shape = "I",
+    size = 2.5,
+    color = "black"
+  ) +
 
+  scale_color_manual(values = color_values) +
+
+  annotate(
+    "text",
+    x = max(c(df_surv1$days_death, df_surv2$days_death)) * 0.62,
+    y = 92,
+    label = paste0(
+      "Log-rank test\n",
+      "\u03C7² = ", round(stat1, 2),
+      "\np = ", signif(p_value, 3)
+    ),
+    hjust = 0,
+    size = 4
+  ) +
+
+  labs(
+    title = paste("Kaplan-Meier Survival Curves:", group_category),
+    x = "Time (days)",
+    y = "Survival probability (%)",
+    color = "Cancer type"
+  ) +
+
+  scale_y_continuous(
+    limits = c(0, 100),
+    breaks = seq(0, 100, 20)
+  ) +
+
+  theme_classic(base_size = 14) +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    axis.text = element_text(color = "black"),
+    legend.position = c(0.82, 0.82),
+    legend.background = element_blank(),
+    legend.key = element_blank()
+  )
+```
 
 
 
