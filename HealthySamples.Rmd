@@ -183,7 +183,7 @@ Benjamini-Hochberg-Correction:
 p_adj_ttest <- p.adjust(p_values_ttest, method = "BH")
 ```
 
-Visualize results from Wilcoxon-Test
+Visualize results from t-Test
 ```{r}
 results_ttest <- data.frame(
   gene_name = rowData(data_se)$gene_name,
@@ -220,27 +220,85 @@ As seen in the plot, most of the significant genes are genes that are upregulate
 
 Volcano-Plot:
 ```{r}
+library(ggplot2)
+library(ggrepel)
+
 max_lfc <- max(abs(results_ttest$log_fold_change), na.rm = TRUE)
-genes_with_labels <- c("MMP3", "LIPF", "CXCL1", "CDCA3", "MMP3", "MT1M")
-labels_indexes <- which(results_ttest$gene_name %in% genes_with_labels)
 
-plot(results_ttest$log_fold_change, -log10(results_ttest$p_value),
-     col = ifelse(results_ttest$log_fold_change > 1 & -log10(results_ttest$p_value) > -log10(0.05), "firebrick", ifelse(results_ttest$log_fold_change < -1 & -log10(results_ttest$p_value) > -log10(0.05), "steelblue", "gray")),
-     pch = 19, cex = 0.3,
-     xlim = c(-max_lfc, max_lfc),
-     ylim = c(0, 8),
-     xlab = "log2 fold change (Tumor vs healthy)",
-     ylab = "-log10 adjusted p-value",
-     main = "Volcano plot: Tumor vs healthy samples")
+genes_with_labels <- c("UBE2C", "MMP3", "MMP1", "CXCL8", "HOXC10", "LIPF", "CXCL1", "CDCA3", "MT1M", "MYPL2", "ATP4B", "PGA5", "ATP4A", "GKN1")
 
-abline(v = c(-1, 1), lty = 5, col = "grey")
-abline(h = -log10(0.05), lty = 5, col = "grey")
+results_ttest$group <- "Not significant"
+results_ttest$group[
+  results_ttest$log_fold_change > 1 &
+    results_ttest$p_value < 0.05
+] <- "Up"
 
-text(x      = results_ttest$log_fold_change[labels_indexes],
-     y      = -log10(results_ttest$p_value[labels_indexes]),
-     labels = results_ttest$gene_name[labels_indexes],
-     pos    = 3,  
-     cex    = 0.8)
+results_ttest$group[
+  results_ttest$log_fold_change < -1 &
+    results_ttest$p_value < 0.05
+] <- "Down"
+
+ggplot(
+  results_ttest,
+  aes(x = log_fold_change, y = -log10(p_value))
+) +
+  geom_point(
+    aes(color = group),
+    size = 0.1
+  ) +
+
+  geom_vline(
+    xintercept = c(-1, 1),
+    linetype = "dashed",
+    colour = "grey60"
+  ) +
+  geom_hline(
+    yintercept = -log10(0.05),
+    linetype = "dashed",
+    colour = "grey60"
+  ) +
+
+geom_label_repel(
+  data = subset(results_ttest, gene_name %in% genes_with_labels),
+  aes(label = gene_name),
+  size = 3,
+  box.padding = 0.3,
+  point.padding = 0.2,
+  label.size = 0.25,
+  fill = "white",
+  colour = "black",
+  segment.color = "black",
+  segment.size = 0.3,
+  min.segment.length = 0,
+  max.overlaps = Inf
+) +
+
+  scale_color_manual(values = c(
+    "Up" = "firebrick",
+    "Down" = "steelblue",
+    "Not significant" = "grey75"
+  )) +
+
+  coord_cartesian(
+    xlim = c(-max_lfc, max_lfc),
+    ylim = c(0, 8)
+  ) +
+
+  labs(
+    title = "Volcano plot: Tumor vs Normal samples",
+    x = expression(log[2]~fold~change~"(Tumor vs Normal)"),
+    y = expression(-log[10]~adjusted~italic(p))
+  ) +
+
+theme_classic(base_size = 14) +
+theme(
+  plot.title = element_text(
+    hjust = 0.5,
+    face = "bold",
+    size = 15
+  ),
+  legend.position = "none"
+)
 ```
 
 ```{r}
@@ -266,13 +324,41 @@ checkpoint_df <- data.frame(
 )
 
 ggplot(checkpoint_df, aes(x = gene, y = expression, fill = group)) +
-  geom_boxplot(alpha = 0.8) +
-  scale_fill_manual(values = c("Tumor"   = "firebrick",
-                               "Healthy" = "steelblue")) +
-  labs(title = "Checkpoint-Ligand Expression: Tumor vs. Healthy",
-       x = "", y = "log2(TPM + 1)") +
-  theme_minimal() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+  geom_boxplot(
+    width = 0.65,
+    alpha = 0.8,
+    colour = "black",
+    linewidth = 0.3,
+    outlier.size = 1.2,
+    outlier.alpha = 0.5
+  ) +
+
+  scale_fill_manual(values = c(
+    "Tumor" = "firebrick",
+    "Healthy" = "steelblue"
+  )) +
+
+  labs(
+    title = "Checkpoint Ligand Expression: Tumor vs Healthy",
+    x = NULL,
+    y = expression(log[2](TPM + 1))
+  ) +
+
+  theme_classic(base_size = 14) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold"
+    ),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1,
+      face = "italic"
+    ),
+    legend.position = "top",
+    legend.title = element_blank()
+  )
 ```
 Almost all checkpoint genes show upregulation in tumor compared to healthy samples. However, this can be the case for many genes, so significance testing is required.
 Among the checkpoint genes, CTL4 is particularly upregulated in tumor cells. The expression level for both tissue types can be visualized for all patients with matched healthy samples. A plot like this could guide therapy decisions for using checkpoint inhibitors based on each cancer.
@@ -290,13 +376,38 @@ pdl1_df <- data.frame(
 )
 
 ggplot(pdl1_df, aes(x = patient, y = expression, fill = Group)) +
-  geom_bar(stat = "identity", position = "dodge") +
-  scale_fill_manual(values = c("Tumor Tissue"   = "firebrick",
-                               "Healthy Tissue" = "steelblue")) +
-  labs(title = "PD-L1 Expression: Tumor vs. Healthy",
-       x = "Patient", y = "Expression Level") +
-  theme_minimal() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+  geom_col(
+    position = position_dodge(width = 0.75),
+    width = 0.65,
+    colour = "black",
+    linewidth = 0.25
+  ) +
+
+  scale_fill_manual(values = c(
+    "Tumor Tissue" = "firebrick",
+    "Healthy Tissue" = "steelblue"
+  )) +
+
+  labs(
+    title = "PD-L1 Expression: Tumor vs Healthy",
+    x = "Patient",
+    y = expression(log[2](TPM + 1))
+  ) +
+
+  theme_classic(base_size = 14) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold"
+    ),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    ),
+    legend.position = "top",
+    legend.title = element_blank()
+  )
 ```
 Except for three patients, the samples show a significantly higher expression of PD-L1 on tumor cells. This suggests, that checkpoint inhibitor drugs against PD-L1 such as Nivolumab might be useful for these patients.
 
@@ -337,6 +448,9 @@ barplot(-log10(p_vals_checkpoint),
         main = "Checkpoint Genes: ESCC vs. EAC")
 ```
 
+```{r}
+results_ttest[order(results_ttest$score, decreasing = TRUE),]
+```
 
 
 
