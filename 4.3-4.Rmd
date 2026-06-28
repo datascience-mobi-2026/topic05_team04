@@ -653,3 +653,435 @@ ggplot(cor_df_ext, aes(x = Subtype, y = Pathway, fill = rho)) +
   )
 ```
 
+---
+
+## SP4.5 — SP1 Driver Mutations in Transcriptional Space
+
+The SP1 oncoprint identified the top recurrently mutated genes across the ESCA cohort. Here we ask whether those same mutations map onto distinct regions of the transcriptional landscape — that is, do patients carrying a specific driver mutation cluster together in expression space, and does that clustering align with subtype?
+
+We compute a PCA on the top 10,000 most variable genes (already established in SP4.1) and overlay the mutation status of the six most biologically relevant SP1 driver genes. Wildtype patients are shown in grey. Mutation carriers are coloured by their tumour subtype — blue for ESCC, red for AC. This means a gene that is ESCC-exclusive will show only blue dots, an AC-enriched gene will show mostly red, and a subtype-agnostic gene will show both.
+
+```{r fig.width=12, fig.height=7}
+sp1_genes <- c("TP53", "NFE2L2", "NOTCH1", "PIK3CA", "SMAD4", "ERBB2")
+
+# maf_filtered$patient_12 is already computed in SP4.6
+# add binary mutation status to pca_df for each SP1 gene
+pca_annot <- pca_df
+for (g in sp1_genes) {
+  mutated_pts  <- unique(maf_filtered$patient_12[maf_filtered$Hugo_Symbol == g])
+  pca_annot[[g]] <- pca_annot$short_ID %in% mutated_pts
+}
+
+# build long-format dataframe: subtype overview + one panel per gene
+pca_long <- rbind(
+  data.frame(PC1          = pca_annot$PC1,
+             PC2          = pca_annot$PC2,
+             panel        = "Subtype",
+             color_by     = pca_annot$subtype,
+             is_highlight = TRUE),
+  do.call(rbind, lapply(sp1_genes, function(g) {
+    data.frame(PC1          = pca_annot$PC1,
+               PC2          = pca_annot$PC2,
+               panel        = paste0(g, "  (n=", sum(pca_annot[[g]]), ")"),
+               color_by     = ifelse(pca_annot[[g]], pca_annot$subtype, "WT"),
+               is_highlight = pca_annot[[g]])
+  }))
+)
+
+# render wildtype points below mutation carriers
+pca_long <- pca_long[order(pca_long$is_highlight), ]
+
+panel_levels <- c("Subtype",
+  paste0(sp1_genes, "  (n=", sapply(sp1_genes, function(g) sum(pca_annot[[g]])), ")"))
+pca_long$panel <- factor(pca_long$panel, levels = panel_levels)
+
+pct_var <- round(summary(pca_result)$importance[2, 1:2] * 100, 1)
+
+ggplot(pca_long, aes(x = PC1, y = PC2,
+                     color = color_by,
+                     alpha = is_highlight,
+                     size  = is_highlight)) +
+  geom_point() +
+  facet_wrap(~ panel, nrow = 2) +
+  scale_color_manual(
+    values = c("ESCC" = "steelblue", "AC" = "firebrick", "WT" = "grey85"),
+    breaks = c("ESCC", "AC"),
+    name   = "Subtype"
+  ) +
+  scale_alpha_manual(values = c("TRUE" = 0.9, "FALSE" = 0.25), guide = "none") +
+  scale_size_manual( values = c("TRUE" = 2.4, "FALSE" = 1.2),  guide = "none") +
+  labs(
+    x        = paste0("PC1 (", pct_var[1], "% variance)"),
+    y        = paste0("PC2 (", pct_var[2], "% variance)"),
+    title    = "Expression PCA: SP1 Driver Mutations in Transcriptional Space",
+    subtitle = "Grey = wildtype  |  Colour = mutation carrier, by subtype"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    strip.text       = element_text(face = "bold", size = 10),
+    strip.background = element_rect(fill = "grey95"),
+    legend.position  = "bottom",
+    plot.title       = element_text(face = "bold"),
+    plot.subtitle    = element_text(color = "grey45", size = 10)
+  )
+```
+
+NFE2L2 and NOTCH1 are the clearest results: all mutation carriers sit exclusively within the ESCC expression cloud, confirming these are not just recurrently mutated genes but functionally subtype-defining events. SMAD4 shows the mirror pattern — mutation carriers are predominantly in the AC cloud, consistent with its role as an EAC-specific loss-of-function event. PIK3CA shows no subtype preference, with carriers scattered across both clouds. TP53 is essentially universal (n=143), and the small wildtype group is not informative for subtype comparison. Together, this figure places the SP1 mutation landscape directly onto the transcriptional map of the tumour cohort.
+
+## SP4.5b — Subtype-Enriched Mutations Beyond the SP1 Top 20
+
+The SP1 oncoprint ranks genes by overall mutation frequency. This introduces a known bias: large genes like TTN, MUC16, and CSMD3 accumulate random passenger mutations simply because of their size, pushing genuinely informative genes down the ranking. Here we take a different selection approach: instead of frequency, we rank by **subtype specificity**. We run Fisher's exact tests on all 109 genes mutated in ≥10 patients across the cohort and ask which are significantly enriched in ESCC vs AC after BH correction. Genes already in the SP1 top 20 are marked with a diamond; newly identified genes are circles.
+
+```{r fig.width=8, fig.height=8}
+genes_min10 <- names(gene_counts[gene_counts >= 10])
+
+fisher_all <- do.call(rbind, lapply(genes_min10, function(g) {
+  mutated <- unique(maf_filtered$patient_12[maf_filtered$Hugo_Symbol == g])
+  a  <- sum(escc_pts %in% mutated)
+  b  <- sum(ac_pts   %in% mutated)
+  ft <- fisher.test(matrix(c(a, b, n_escc - a, n_ac - b), nrow = 2))
+  data.frame(Gene     = g,
+             n_total  = a + b,
+             ESCC_pct = round(a / n_escc * 100, 1),
+             AC_pct   = round(b / n_ac   * 100, 1),
+             OR       = ft$estimate,
+             p_value  = ft$p.value)
+}))
+
+fisher_all$p_adj    <- p.adjust(fisher_all$p_value, method = "BH")
+fisher_all$log2OR   <- log2(fisher_all$OR)
+fisher_all$in_top20 <- fisher_all$Gene %in% top20
+
+sig_all <- fisher_all[fisher_all$p_adj < 0.05, ]
+sig_all <- sig_all[order(sig_all$log2OR, decreasing = TRUE), ]
+
+plot_sig <- sig_all
+plot_sig$log2OR_plot <- pmax(pmin(plot_sig$log2OR, 5), -5)
+plot_sig$capped      <- abs(plot_sig$log2OR) > 4.9
+plot_sig$enriched_in <- ifelse(plot_sig$log2OR > 0, "ESCC", "AC")
+plot_sig$gene_label  <- ifelse(plot_sig$in_top20,
+                                paste0(plot_sig$Gene, " ✦"), plot_sig$Gene)
+plot_sig$gene_label  <- factor(plot_sig$gene_label,
+                                levels = plot_sig$gene_label[order(plot_sig$log2OR)])
+
+ggplot(plot_sig, aes(y = gene_label, x = log2OR_plot,
+                     color = enriched_in, shape = in_top20)) +
+  annotate("rect", xmin =  0,    xmax =  Inf, ymin = -Inf, ymax = Inf,
+           fill = "steelblue", alpha = 0.05) +
+  annotate("rect", xmin = -Inf,  xmax =  0,   ymin = -Inf, ymax = Inf,
+           fill = "firebrick",  alpha = 0.05) +
+  geom_vline(xintercept = 0, color = "grey50", linewidth = 0.7) +
+  geom_point(size = 4) +
+  geom_text(data = subset(plot_sig, capped & log2OR > 0),
+            aes(label = "▶"), x = 4.6, size = 4, show.legend = FALSE) +
+  geom_text(data = subset(plot_sig, capped & log2OR < 0),
+            aes(label = "◀"), x = -4.6, size = 4, show.legend = FALSE) +
+  scale_color_manual(values = c("ESCC" = "steelblue", "AC" = "firebrick"),
+                     name = "Enriched in") +
+  scale_shape_manual(values = c("TRUE" = 18, "FALSE" = 16), name = NULL,
+                     labels = c("TRUE" = "In current top 20  ✦", "FALSE" = "New gene")) +
+  scale_x_continuous(limits = c(-5.5, 5.5), breaks = -4:4,
+                     labels = c("-4"="≤-4","-3","-2","-1","0","1","2","3","4"="≥4")) +
+  labs(x = "log2 odds ratio (ESCC vs AC)", y = NULL,
+       title    = "Subtype-Enriched Mutations Beyond the Top 20",
+       subtitle = "All genes mutated in ≥10 patients  |  BH-corrected p < 0.05  |  ✦ = already in SP1 top 20") +
+  theme_bw(base_size = 12) +
+  theme(plot.title         = element_text(face = "bold"),
+        plot.subtitle      = element_text(color = "grey45", size = 10),
+        panel.grid.major.y = element_blank(),
+        legend.position    = "bottom")
+```
+
+The analysis identifies 16 genes not in the SP1 top 20 that are significantly subtype-enriched. On the ESCC side, **ZNF750** is the most notable new finding — it is a zinc finger transcription factor and established master regulator of squamous epithelial differentiation, mutated in 10% of ESCC patients and only 1% of AC. Its absence from the top 20 reflects the frequency bias towards large passenger-prone genes; by subtype specificity, it belongs alongside NFE2L2 and NOTCH3 as an ESCC-defining driver. On the AC side, **MUC6** (a gastric-type mucin directly associated with Barrett's metaplasia, the precursor to EAC) and **LAMA1** (laminin alpha-1, involved in basement membrane remodelling) are exclusively mutated in AC patients. Several other AC-enriched genes (SYNE1, LRP1B, CSMD1) are large genes where passenger mutation accumulation cannot be excluded without further functional evidence.
+
+## SP4.5c — Quantifying Subtype Enrichment Across All SP1 Driver Genes
+
+The PCA overlay visualises mutation-subtype associations qualitatively. Here we quantify them: for all 20 SP1 oncoprint genes, we run Fisher's exact tests comparing mutation frequency in ESCC vs AC, then apply Benjamini-Hochberg correction. The result is a ranked view of which SP1 mutations are statistically subtype-defining and in which direction.
+
+```{r fig.width=8, fig.height=7}
+top20 <- c("TP53","NFE2L2","PIK3CA","ARID1A","NOTCH1","CDKN2A","SMAD4",
+           "KMT2D","ERBB2","SMARCA4","NOTCH3","FAT3","FAT4","EP300",
+           "CDH11","KMT2C","ERBB4","ASXL3","PRKDC","SPTA1")
+
+escc_pts <- pca_annot$short_ID[pca_annot$subtype == "ESCC"]
+ac_pts   <- pca_annot$short_ID[pca_annot$subtype == "AC"]
+n_escc   <- length(escc_pts)
+n_ac     <- length(ac_pts)
+
+fisher_results <- do.call(rbind, lapply(top20, function(g) {
+  mutated <- unique(maf_filtered$patient_12[maf_filtered$Hugo_Symbol == g])
+  a <- sum(escc_pts %in% mutated)
+  b <- sum(ac_pts   %in% mutated)
+  ft <- fisher.test(matrix(c(a, b, n_escc - a, n_ac - b), nrow = 2))
+  data.frame(Gene    = g,
+             ESCC_pct = round(a / n_escc * 100, 1),
+             AC_pct   = round(b / n_ac   * 100, 1),
+             OR       = ft$estimate,
+             OR_lo    = ft$conf.int[1],
+             OR_hi    = ft$conf.int[2],
+             p_value  = ft$p.value)
+}))
+
+fisher_results$p_adj      <- p.adjust(fisher_results$p_value, method = "BH")
+fisher_results$log2OR     <- log2(fisher_results$OR)
+fisher_results             <- fisher_results[order(fisher_results$log2OR, decreasing = TRUE), ]
+fisher_results$Gene        <- factor(fisher_results$Gene, levels = fisher_results$Gene)
+fisher_results$enriched_in <- ifelse(fisher_results$log2OR > 0, "ESCC", "AC")
+fisher_results$sig         <- cut(fisher_results$p_adj,
+                                   breaks = c(-Inf, 0.001, 0.01, 0.05, Inf),
+                                   labels = c("***", "**", "*", "n.s."))
+
+plot_fisher         <- fisher_results
+plot_fisher$log2OR_plot <- pmax(pmin(plot_fisher$log2OR, 5), -5)
+plot_fisher$lo_plot     <- pmax(pmin(log2(plot_fisher$OR_lo + 1e-9), 5), -5)
+plot_fisher$hi_plot     <- pmax(pmin(log2(plot_fisher$OR_hi + 1e-9), 5), -5)
+plot_fisher$capped       <- abs(plot_fisher$log2OR) > 4.9
+
+ggplot(plot_fisher, aes(y = Gene, x = log2OR_plot, color = enriched_in)) +
+  annotate("rect", xmin =  0,    xmax =  Inf, ymin = -Inf, ymax = Inf,
+           fill = "steelblue", alpha = 0.05) +
+  annotate("rect", xmin = -Inf,  xmax =  0,   ymin = -Inf, ymax = Inf,
+           fill = "firebrick",  alpha = 0.05) +
+  geom_vline(xintercept = 0, color = "grey50", linewidth = 0.7) +
+  geom_errorbar(aes(xmin = lo_plot, xmax = hi_plot),
+                width = 0.25, linewidth = 0.6, alpha = 0.7,
+                orientation = "y") +
+  geom_point(data = subset(plot_fisher, sig == "n.s."), size = 3,   alpha = 0.4) +
+  geom_point(data = subset(plot_fisher, sig != "n.s."), size = 4.5) +
+  geom_text(aes(label = ifelse(as.character(sig) != "n.s.", as.character(sig), "")),
+            x = 5.3, hjust = 0, size = 4, fontface = "bold", show.legend = FALSE) +
+  geom_text(data = subset(plot_fisher, capped),
+            aes(label = ifelse(log2OR > 0, "▶", "◀"),
+                x     = ifelse(log2OR > 0,  4.7,  -4.7)),
+            size = 4, show.legend = FALSE) +
+  scale_color_manual(values = c("ESCC" = "steelblue", "AC" = "firebrick"),
+                     name = "Enriched in") +
+  scale_x_continuous(limits = c(-5.5, 6), breaks = -4:4,
+                     labels = c("-4"="≤-4","-3","-2","-1","0","1","2","3","4"="≥4")) +
+  labs(x = "log2 odds ratio (ESCC vs AC)", y = NULL,
+       title    = "Subtype Enrichment of SP1 Driver Mutations",
+       subtitle = "Significant genes (BH-corrected p < 0.05) shown at full opacity") +
+  theme_bw(base_size = 12) +
+  theme(plot.title         = element_text(face = "bold"),
+        plot.subtitle      = element_text(color = "grey45"),
+        panel.grid.major.y = element_blank(),
+        legend.position    = "bottom")
+```
+
+On the ESCC side, NFE2L2 (p_adj = 0.005) and NOTCH3 (p_adj = 0.040) are the only statistically significant ESCC-enriched mutations after correction. On the AC side, ERBB2 (p_adj = 0.005), CDKN2A (p_adj = 0.045), SPTA1 (p_adj = 0.025), and ARID1A (p_adj = 0.045) are significantly AC-enriched. Notably, CDKN2A is enriched in AC via SNV — this is distinct from the CDKN2A copy number deletions that are a hallmark of ESCC, and highlights that the same gene can be disrupted by different mechanisms in each subtype.
+
+## SP4.5c — Within-Subtype Transcriptional Structure
+
+The between-subtype PCA is dominated by the ESCC/AC split. To examine within-subtype heterogeneity, we run separate PCAs on ESCC and AC patients alone. We then overlay the significant subtype-enriched mutations from SP4.5b — ESCC-specific mutations (NFE2L2, NOTCH1, NOTCH3) within the ESCC PCA, and AC-enriched mutations (ERBB2, ARID1A, SMAD4) within the AC PCA. If any mutation sub-clusters, it indicates a transcriptionally distinct programme within that subtype.
+
+```{r fig.width=12, fig.height=7}
+escc_full <- colnames(tpm_top10000)[substr(colnames(tpm_top10000), 1, 12) %in% escc_pts]
+ac_full   <- colnames(tpm_top10000)[substr(colnames(tpm_top10000), 1, 12) %in% ac_pts]
+
+pca_escc <- prcomp(t(tpm_top10000[, escc_full]), scale. = TRUE)
+pca_ac   <- prcomp(t(tpm_top10000[, ac_full]),   scale. = TRUE)
+
+escc_var <- round(summary(pca_escc)$importance[2, 1:2] * 100, 1)
+ac_var   <- round(summary(pca_ac)$importance[2, 1:2]   * 100, 1)
+
+make_within_df <- function(pca_obj, genes) {
+  df <- data.frame(PC1 = pca_obj$x[,1], PC2 = pca_obj$x[,2],
+                   short_id = substr(rownames(pca_obj$x), 1, 12))
+  for (g in genes) {
+    mutated <- unique(maf_filtered$patient_12[maf_filtered$Hugo_Symbol == g])
+    df[[g]] <- df$short_id %in% mutated
+  }
+  df
+}
+
+df_escc <- make_within_df(pca_escc, c("NFE2L2","NOTCH1","NOTCH3"))
+df_ac   <- make_within_df(pca_ac,   c("ERBB2","ARID1A","SMAD4"))
+
+make_within_plot <- function(df, genes, pct_var, title_main, pt_color) {
+  panels <- do.call(rbind, c(
+    list(data.frame(PC1=df$PC1, PC2=df$PC2, panel="Overview",
+                    color_by="base", is_hl=TRUE)),
+    lapply(genes, function(g) {
+      data.frame(PC1=df$PC1, PC2=df$PC2,
+                 panel    = paste0(g, "  (n=", sum(df[[g]]), ")"),
+                 color_by = ifelse(df[[g]], "mutant", "wt"),
+                 is_hl    = df[[g]])
+    })
+  ))
+  panels <- panels[order(panels$is_hl), ]
+  panels$panel <- factor(panels$panel,
+    levels = c("Overview", paste0(genes, "  (n=", sapply(genes, function(g) sum(df[[g]])), ")")))
+
+  ggplot(panels, aes(x = PC1, y = PC2)) +
+    geom_point(data = subset(panels, panel == "Overview"),
+               color = pt_color, size = 2, alpha = 0.7) +
+    geom_point(data = subset(panels, panel != "Overview" & color_by == "wt"),
+               color = "grey82", size = 1.5, alpha = 0.5) +
+    geom_point(data = subset(panels, panel != "Overview" & color_by == "mutant"),
+               color = pt_color, size = 3.5, alpha = 0.95) +
+    facet_wrap(~ panel, nrow = 1) +
+    labs(x = paste0("PC1 (", pct_var[1], "%)"),
+         y = paste0("PC2 (", pct_var[2], "%)"),
+         title = title_main) +
+    theme_bw(base_size = 11) +
+    theme(strip.text       = element_text(face = "bold"),
+          strip.background = element_rect(fill = "grey95"),
+          plot.title       = element_text(face = "bold", color = pt_color))
+}
+
+make_within_plot(df_escc, c("NFE2L2","NOTCH1","NOTCH3"), escc_var, "Within ESCC", "steelblue") /
+make_within_plot(df_ac,   c("ERBB2","ARID1A","SMAD4"),   ac_var,   "Within AC",   "firebrick")
+```
+
+Within ESCC, none of the three ESCC-enriched mutations (NFE2L2, NOTCH1, NOTCH3) cluster in a distinct sub-region — mutant patients are distributed throughout the ESCC transcriptional space. The same is true within AC for ERBB2, ARID1A, and SMAD4. This is a meaningful negative result: **the primary axis of transcriptional variation in ESCA is defined by subtype, not by individual mutations within each subtype.** Individual driver mutations are sufficient to place a patient in the correct subtype cluster (as shown in SP4.5), but they do not further sub-stratify that cluster in expression space with the resolution available here.
+
+---
+
+## SP4.6 — Transcriptional Consequences of SP1 Driver Mutations
+
+The pathway burden vs activity analysis (SP4.3/4.4) asked whether broad genomic damage in a pathway correlates with its transcriptional output. Here we ask a more targeted question: do specific driver mutations from SP1 produce detectable downstream changes in gene expression? For each of the five most recurrently mutated genes in the SP1 oncoprint — TP53, NFE2L2, PIK3CA, ARID1A, NOTCH1 — we split patients into mutant vs wildtype and compare expression of canonical downstream targets using Wilcoxon rank-sum tests. This directly connects the mutational landscape from SP1 to transcriptional consequences in SP4.
+
+```{r}
+# Canonical downstream targets for each SP1 driver gene
+# Targets represent well-established transcriptional readouts of each gene's activity
+driver_targets <- list(
+  TP53   = c("CDKN1A", "MDM2", "BAX", "GADD45A", "BBC3"),    # p53 apoptosis/cell cycle targets
+  NFE2L2 = c("NQO1", "HMOX1", "GCLM", "GCLC", "TXNRD1"),     # NRF2 oxidative stress targets
+  PIK3CA = c("AKT1", "MTOR", "RPS6KB1", "EIF4EBP1", "PTEN"), # PI3K/AKT pathway targets
+  ARID1A = c("EZH2", "CDKN1A", "CCND1", "MYC", "TP63"),      # SWI/SNF chromatin targets
+  NOTCH1 = c("HES1", "HEY1", "HEY2", "MYC", "CCND1")         # NOTCH transcriptional targets
+)
+```
+
+We build a per-patient mutation status vector for each driver gene using `maf_filtered` — the QC-filtered mutation table from SP1, which already excludes silent mutations, FLAG genes, and unreliable calls.
+
+```{r}
+# trim maf_filtered barcodes to 12 chars (patient level)
+maf_filtered$patient_12 <- substr(maf_filtered$Tumor_Sample_Barcode, 1, 12)
+
+# use tpm_ext which already has 12-char column names (built in the extended section above)
+all_pts <- colnames(tpm_ext)
+
+# for each driver, flag which patients carry a protein-altering mutation
+mut_status <- lapply(names(driver_targets), function(gene) {
+  mutated_pts <- maf_filtered$patient_12[maf_filtered$Hugo_Symbol == gene]
+  all_pts %in% mutated_pts
+})
+names(mut_status) <- names(driver_targets)
+
+# print mutation frequencies
+for (g in names(mut_status)) {
+  cat(g, ": mutated in", sum(mut_status[[g]]), "of", length(mut_status[[g]]), "patients\n")
+}
+```
+
+For each driver–target pair we run a Wilcoxon rank-sum test on log2(TPM + 1) values, then apply Benjamini-Hochberg correction across all tests.
+
+```{r}
+results_driver <- do.call(rbind, lapply(names(driver_targets), function(driver) {
+  is_mutant <- mut_status[[driver]]
+
+  do.call(rbind, lapply(driver_targets[[driver]], function(tgt) {
+    eid <- gene_info$gene_id[gene_info$gene_name == tgt]
+    eid <- eid[eid %in% rownames(tpm_ext)]
+    if (length(eid) == 0) return(NULL)
+    eid <- eid[1]
+
+    expr <- log2(tpm_ext[eid, ] + 1)
+    mut_expr <- expr[is_mutant]
+    wt_expr  <- expr[!is_mutant]
+    if (length(mut_expr) < 5 || length(wt_expr) < 5) return(NULL)
+
+    wt <- wilcox.test(mut_expr, wt_expr)
+
+    data.frame(
+      Driver   = driver,
+      Target   = tgt,
+      log2FC   = mean(mut_expr) - mean(wt_expr),
+      p_value  = wt$p.value,
+      n_mutant = sum(is_mutant),
+      n_wt     = sum(!is_mutant)
+    )
+  }))
+}))
+
+results_driver$p_adj <- p.adjust(results_driver$p_value, method = "BH")
+results_driver$sig   <- results_driver$p_adj < 0.05
+results_driver$Driver <- factor(results_driver$Driver, levels = names(driver_targets))
+
+results_driver[order(results_driver$p_adj), ]
+```
+
+Dot plot summarising all driver–target tests. Each point is one target gene; size encodes statistical evidence and colour distinguishes significant from non-significant results.
+
+```{r fig.width=14, fig.height=5}
+ggplot(results_driver, aes(x = Target, y = log2FC, color = sig, size = -log10(p_adj + 1e-10))) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey60") +
+  geom_point(alpha = 0.85) +
+  facet_wrap(~ Driver, scales = "free_x", nrow = 1) +
+  scale_color_manual(
+    values = c("TRUE" = "firebrick", "FALSE" = "grey60"),
+    labels = c("TRUE" = "p_adj < 0.05", "FALSE" = "n.s.")
+  ) +
+  scale_size_continuous(range = c(2, 7)) +
+  labs(
+    x     = NULL,
+    y     = "log2 fold change (mutant vs wildtype)",
+    color = "Significance",
+    size  = expression(-log[10](p[adj]))
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    axis.text.x      = element_text(angle = 45, hjust = 1),
+    strip.background = element_rect(fill = "grey95"),
+    strip.text       = element_text(face = "bold"),
+    legend.position  = "right"
+  )
+```
+
+Boxplots for all significant driver–target pairs, showing the actual expression distributions behind the test statistics.
+
+```{r fig.width=12, fig.height=5}
+sig_pairs <- results_driver[results_driver$sig == TRUE, ]
+
+if (nrow(sig_pairs) > 0) {
+
+  box_df <- do.call(rbind, lapply(seq_len(nrow(sig_pairs)), function(i) {
+    driver <- as.character(sig_pairs$Driver[i])
+    tgt    <- sig_pairs$Target[i]
+    eid    <- gene_info$gene_id[gene_info$gene_name == tgt]
+    eid    <- eid[eid %in% rownames(tpm_ext)][1]
+    if (is.na(eid)) return(NULL)
+
+    expr <- log2(tpm_ext[eid, ] + 1)
+    data.frame(
+      label  = paste0(driver, "\n→ ", tgt),
+      group  = ifelse(mut_status[[driver]], paste0(driver, " mut"), "Wildtype"),
+      expr   = expr,
+      p_label = paste0("p_adj = ", formatC(sig_pairs$p_adj[i], format = "e", digits = 2))
+    )
+  }))
+
+  box_df$label <- factor(box_df$label, levels = unique(box_df$label))
+
+  ggplot(box_df, aes(x = group, y = expr, fill = group)) +
+    geom_boxplot(outlier.size = 0.8, alpha = 0.75, width = 0.5) +
+    facet_wrap(~ label, scales = "free", nrow = 1) +
+    labs(
+      x    = NULL,
+      y    = "log2(TPM + 1)",
+      fill = NULL
+    ) +
+    theme_bw(base_size = 11) +
+    theme(
+      axis.text.x      = element_blank(),
+      axis.ticks.x     = element_blank(),
+      strip.background = element_rect(fill = "grey95"),
+      strip.text       = element_text(face = "bold", size = 9),
+      legend.position  = "bottom"
+    )
+
+} else {
+  cat("No driver-target pairs reached p_adj < 0.05 after BH correction.\n")
+}
+```
