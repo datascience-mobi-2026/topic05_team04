@@ -1,0 +1,69 @@
+---
+title: "HPCAL1"
+output: html_document
+---
+
+Investigate connection between HPCAL1 and NOD-like pathway:
+```{r}
+nod_pathway_genes <- c(
+  "NOD1", "NOD2",           
+  "RIPK2",                  
+  "NFKB1", "NFKB2", "RELA", "RELB",  
+  "MAPK1", "MAPK3", "MAPK8", "MAPK14",  
+  "CASP1", "CASP4", "CASP5",  
+  "NLRP3", "PYCARD",        
+  "IL1B", "IL18",           
+  "TNF", "IL6",             
+  "TAB1", "TAB2", "TAB3",   
+  "MAP3K7",                 
+  "CARD9", "BIRC3"          
+)
+nod_ids <- rownames(rowData(data_se))[
+  rowData(data_se)$gene_name %in% nod_pathway_genes
+]
+nod_ids <- nod_ids[nod_ids %in% rownames(tpm_tumor_coding)]
+
+nod_score <- colMeans(log2(tpm_tumor_coding[nod_ids, ] + 1))
+
+group1 <- which(nod_score > median(nod_score))
+group2 <- which(nod_score <= median(nod_score))
+
+km_group(group1, group2, "NOD Pathway Activity Score")
+```
+
+```{r}
+hpcal1_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "HPCAL1"]
+hpcal1_expr <- log2(tpm_tumor_coding[hpcal1_id, ] + 1)
+
+cor_nod <- sapply(nod_ids, function(g) {
+  gene_name <- rowData(data_se)$gene_name[rowData(data_se)$gene_id == g]
+  expr <- log2(tpm_tumor_coding[g, ] + 1)
+  cor_test <- cor.test(as.numeric(hpcal1_expr), as.numeric(expr), method = "spearman")
+  c(gene = gene_name, cor = cor_test$estimate, p = cor_test$p.value)
+})
+
+cor_nod_df <- as.data.frame(t(cor_nod))
+cor_nod_df[order(as.numeric(cor_nod_df$cor), decreasing = TRUE), ]
+```
+
+```{r}
+hpcal1_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == "HPCAL1"]
+tpm_hpcal1 <- tpm_tumor[hpcal1_id, ]
+tpm_hpcal1_healthy <- tpm_healthy[hpcal1_id, ]
+hist(
+  tpm_hpcal1,
+  breaks = 100,           
+  col = "steelblue",
+  border = "white",
+  main = "HPCAL1 TPM-Verteilung",
+  xlab = "TPM"
+)
+hist(
+  tpm_hpcal1_healthy,
+  breaks = 100,           
+  col = "firebrick",
+  border = "white",
+  main = "HPCAL1 TPM-Verteilung",
+  xlab = "TPM"
+)
+```
