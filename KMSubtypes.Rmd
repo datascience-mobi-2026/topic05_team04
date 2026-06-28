@@ -310,7 +310,7 @@ ggplot() +
     direction = "hv"
   ) +
   geom_point(
-    data = df_cen2,
+    data = df_cen2[1:27, ],
     aes(x = days_cen, y = censoring),
     shape = "I",
     size = 2.5,
@@ -321,8 +321,8 @@ ggplot() +
 
   annotate(
     "text",
-    x = max(c(df_surv1$days_death, df_surv2$days_death)) * 0.62,
-    y = 92,
+    x = max(c(df_surv1$days_death, df_surv2$days_death)) * 0.5,
+    y = 87,
     label = paste0(
       "Log-rank test\n",
       "\u03C7² = ", round(stat1, 2),
@@ -333,7 +333,7 @@ ggplot() +
   ) +
 
   labs(
-    title = paste("Kaplan-Meier Survival Curves:", group_category),
+    title = paste("Kaplan-Meier Survival Curves: EAC vs. ESCC"),
     x = "Time (days)",
     y = "Survival probability (%)",
     color = "Cancer type"
@@ -353,7 +353,5 @@ ggplot() +
     legend.key = element_blank()
   )
 ```
-
-
 
 

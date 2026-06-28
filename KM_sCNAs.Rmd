@@ -461,7 +461,7 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
 ```{r}
 library(ggrepel)
 
-genes_to_label <- c("NAP1L4", "HPCAL1", "SHROOM3", "SAP25", "POP4", "BCL7C")
+genes_to_label <- c("NAP1L4", "HPCAL1", "SHROOM3", "SAP25", "POP4", "BCL7C", "IGF2", "H19")
 label_df <- results_genome[results_genome$gene %in% genes_to_label, ]
 
 ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
@@ -757,6 +757,6 @@ data(famous_oncogenes)
 
 
 ```{r}
-sign_cluster7
+km_scna("IGF2")
 ```
 

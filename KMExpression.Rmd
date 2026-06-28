@@ -268,7 +268,8 @@ if (variance == 0) return(NA_real_)
 
 stat1   <- (observed1 - expected1)^2 / variance
 p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
-return(p_value)
+direction <- ifelse(observed1 > expected1, 1, -1)
+return(c(p = p_value, direction = direction))
 }
 ```
 
@@ -494,4 +495,121 @@ fit <- survfit(Surv(time, event) ~ group, data = df)
 ggsurvplot(fit, data = df, pval = TRUE, conf.int = TRUE,
            title = paste("Kaplan-Meier –", inv_gene))
 ```
+
+```{r}
+gene_data <- getBM(
+  attributes = c("hgnc_symbol", "chromosome_name", "start_position", "gene_biotype"),
+  filters = "hgnc_symbol",
+  values = gene_symbols,
+  mart = mart
+)
+gene_data <- gene_data[gene_data$chromosome_name %in% c(as.character(1:22), "X") &
+                       gene_data$gene_biotype == "protein_coding", ]
+
+chr_order <- c(as.character(1:22), "X")
+chr_sizes <- tapply(gene_data$start_position, gene_data$chromosome_name, max, na.rm = TRUE)
+chr_sizes <- chr_sizes[chr_order]
+chr_offsets <- c(0, cumsum(as.numeric(chr_sizes[-length(chr_sizes)])))
+names(chr_offsets) <- chr_order
+
+expr_results_list <- lapply(gene_data$hgnc_symbol, function(g) {
+  result <- tryCatch(km_gene_logrank(g), error = function(e) NULL)
+  if (is.null(result) || length(result) != 2) return(c(p = NA_real_, direction = NA_real_))
+  result
+})
+
+expr_results <- do.call(rbind, expr_results_list)
+
+results_genome_expr <- data.frame(
+  gene      = gene_data$hgnc_symbol,
+  chr       = gene_data$chromosome_name,
+  position  = gene_data$start_position,
+  p_value   = expr_results[, "p"],
+  direction = expr_results[, "direction"]
+)
+
+results_genome_expr <- results_genome_expr[!is.na(results_genome_expr$p_value), ]
+results_genome_expr$genome_pos <- results_genome_expr$position + chr_offsets[results_genome_expr$chr]
+
+results_genome_expr$color_group <- ifelse(
+  results_genome_expr$p_value >= 0.05, "Not significant",
+  ifelse(results_genome_expr$direction == 1, "Worse survival", "Better survival")
+)
+
+chr_mid <- tapply(results_genome_expr$genome_pos, results_genome_expr$chr, mean)
+chr_mid <- chr_mid[chr_order[chr_order %in% names(chr_mid)]]
+```
+
+
+
+
+```{r}
+genes_to_label <- c("HPCAL1")
+label_df <- results_genome_expr[results_genome_expr$gene %in% genes_to_label, ]
+
+ggplot(results_genome_expr, aes(x = genome_pos, y = -log10(p_value),
+                            color = color_group)) +
+  geom_point(size = 0.2, alpha = 0.8) +
+  geom_label_repel(data = label_df, aes(label = gene),
+                   size = 3, color = "black", fill = "white",
+                   label.size = 0.3, segment.color = "grey30",
+                   segment.size = 0.3, box.padding = 0.4,
+                   min.segment.length = 0, max.overlaps = Inf) +
+  scale_color_manual(values = c("Not significant" = "grey",
+                                "Worse survival"  = "firebrick",
+                                "Better survival" = "steelblue")) +
+  scale_x_continuous(breaks = chr_mid, labels = names(chr_mid),
+                     expand = c(0.01, 0.01)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
+  geom_vline(xintercept = chr_offsets[-1], linetype = "dashed",
+             alpha = 0.25, color = "grey40", linewidth = 0.3) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", 
+             color = "grey30", linewidth = 0.4) +
+  labs(x = "Chromosome", y = expression(-log[10](italic(p)*"-value")),
+       title = "Genome-wide association of gene expression with overall survival",
+       subtitle = "Logrank test per gene based on expression level",
+       color = "Survival effect") +
+  theme_minimal(base_size = 12) +
+  theme(
+    axis.text.x = element_text(size = 8),
+    axis.text.y = element_text(size = 9),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_blank(),
+    plot.title = element_text(face = "plain", size = 14),
+    plot.subtitle = element_text(size = 10, color = "grey40"),
+    legend.position = "top",
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 9)
+  )
+```
+
+```{r}
+km_gene("AKT1")
+```
+
+```{r}
+chr_focus <- "1"
+start_focus <- 0
+end_focus <- 500000000
+
+results_focus_expr <- results_genome_expr[
+  results_genome_expr$chr == chr_focus &
+  results_genome_expr$position >= start_focus &
+  results_genome_expr$position <= end_focus, 
+]
+
+ggplot(results_focus_expr, aes(x = position, y = -log10(p_value),
+                                      color = p_value < 0.05,
+                                      label = gene)) +
+  geom_point(size = 2, alpha = 0.8) +
+  geom_text(data = results_focus_expr[results_focus_expr$p_value < 0.05, ],
+            vjust = -0.8, size = 3, color = "steelblue") +
+  scale_color_manual(values = c("FALSE" = "grey", "TRUE" = "steelblue"),
+                     labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05")) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkgrey") +
+  labs(x = paste0("Chr", chr_focus, " position (bp)"),
+       y = "-log10(p-value)", color = "Significance") +
+  theme_minimal()
+```
+
 

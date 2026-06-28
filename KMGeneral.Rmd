@@ -132,18 +132,43 @@ p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
 color_values <- c("steelblue", "firebrick")
 names(color_values) <- c("High", "Low")
 
+
 ggplot() +
   geom_step(data = df_surv1, aes(x = days_death, y = survival, color = "High"), linewidth = 0.8, direction = "hv") +
-  geom_point(data = df_cen1[1:length(df_cen1$days_cen),], aes(x = days_cen, y = censoring), color = "black", size = 2, shape = "I") +
+  geom_point(data = df_cen1[3:(length(df_cen1$days_cen) - 2),], aes(x = days_cen, y = censoring), color = "black", size = 2, shape = "I") +
   geom_step(data = df_surv2, aes(x = days_death, y = survival, color = "Low"), linewidth = 0.8, direction = "hv") +
-  geom_point(data = df_cen2[1:length(df_cen2$days_cen),], aes(x = days_cen, y = censoring), color = "black", size = 2, shape = "I") +
+  geom_point(data = df_cen2[3:(length(df_cen2$days_cen) - 2),], aes(x = days_cen, y = censoring), color = "black", size = 2, shape = "I") +
   scale_color_manual(values = color_values) +
-   annotate("text", x = max(c(df_surv1$days_death, df_surv2$days_death)) * 0.6,
-           y = 90,
-           label = paste0("χ² = ", round(stat1, 3), "\np = ", round(p_value, 4)),
-           size = 4, hjust = 0) +
-  labs(title = paste0("Kaplan-Meier Curves: ", group_category), x = "Days", y = "Survival probability", color = group_category) +
-  theme_minimal()
+  annotate(
+    "text",
+    x = max(c(df_surv1$days_death, df_surv2$days_death)) * 0.5,
+    y = 87,
+    label = paste0(
+      "Log-rank test\n",
+      "\u03C7² = ", round(stat1, 2),
+      "\np = ", signif(p_value, 3)
+    ),
+    hjust = 0,
+    size = 4
+  ) +
+  labs(title = paste0("Kaplan-Meier Curves: ", group_category), 
+       x = "Days", 
+       y = "Survival probability", 
+       color = group_category) +
+
+  scale_y_continuous(
+    limits = c(0, 100),
+    breaks = seq(0, 100, 20)
+  ) +
+
+  theme_classic(base_size = 14) +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    axis.text = element_text(color = "black"),
+    legend.position = c(0.82, 0.82),
+    legend.background = element_blank(),
+    legend.key = element_blank()
+  )
 }
 ```
 
@@ -249,5 +274,11 @@ km_group(group1_tmb, group2_tmb, "Tumor Mutational Burden (TMB)")
 ```
 --> not significant
 
+```{r}
+inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == "HPCAL1"]
+group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.75))
+group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.25))
+km_group(group1, group2, "HPCAL1 Expression")
+```
 
 
