@@ -146,10 +146,14 @@ pca_df$TMB_group <- sample_summary$TMB_group[match(pca_df$short_ID,
                     substr(sample_summary$Tumor_Sample_Barcode, 1, 12))]
 
 # add histological subtype from clinical metadata
-pca_df$subtype <- sample_metadata$paper_Histological.Type[
-  match(pca_df$short_ID, substr(sample_metadata$bcr_patient_barcode, 1, 12))]
+pca_df$subtype <- sample_metadata[["paper_Histological Type"]][
+  match(
+    pca_df$short_ID,
+    substr(sample_metadata$bcr_patient_barcode, 1, 12)
+  )
+]
 
-table(pca_df$subtype)
+table(pca_df$subtype, useNA = "always")
 ```
 
 ```{r}
@@ -176,20 +180,25 @@ plot(pca_df$PC1, pca_df$PC2,
 legend("topright", legend = c("High", "Low"), col = c("red", "blue"), pch = 19)
 
 plot(pca_df$PC1, pca_df$PC2,
-     col = ifelse(pca_df$subtype == "ESCC", "darkgreen", "orange"),
+     col = ifelse(pca_df$subtype == "ESCC", "darkgreen",
+           ifelse(pca_df$subtype == "AC", "orange", "grey80")),
      pch = 19, cex = 0.8,
      xlab = "PC1 (11.7%)", ylab = "PC2 (7.9%)",
      main = "Colored by subtype")
-legend("topright", legend = c("ESCC", "EAC"), col = c("darkgreen", "orange"), pch = 19)
-
-par(mfrow = c(1, 1))
+legend("topright", 
+       legend = c("ESCC", "AC", "NA"), 
+       col = c("darkgreen", "orange", "grey80"), 
+       pch = 19)
 # conclusion: TMB doesn't separate patients in expression space, but subtype does
-# the reason it looks clustered might be because the ESCC and EAC snuck in 
+# the reason it looks clustered might be because the ESCC and Ac snuck in 
 ```
 
 
 ```{r}
 table(pca_df$subtype)
+
+
+unique(sample_metadata[["paper_Histological Type"]])
 ```
 
 

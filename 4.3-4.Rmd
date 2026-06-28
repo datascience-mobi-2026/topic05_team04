@@ -107,7 +107,7 @@ We add the subtype (ESCC or AC) to the burden scores dataframe using the clinica
 ```{r}
 # match patients to their subtype using the clinical metadata
 # trim both to 12 characters (patient-level barcode) for consistent matching
-burden_scores$subtype <- sample_metadata$paper_Histological.Type[
+burden_scores$subtype <- sample_metadata[["paper_Histological Type"]][
   match(
     substr(burden_scores$Patient, 1, 12),
     substr(sample_metadata$bcr_patient_barcode, 1, 12)
@@ -222,7 +222,7 @@ cor_df$Pathway <- factor(cor_df$Pathway, levels = pathways)
 ```
 
 We build the long-format dataframe for the scatter plot.
-
+was 
 ```{r}
 # reshape to long format for ggplot
 plot_df <- do.call(rbind, lapply(pathways, function(pw) {
@@ -298,3 +298,358 @@ ggplot(cor_df, aes(x = Subtype, y = Pathway, fill = rho)) +
     legend.position = "right"
   )
 ```
+
+```{r}
+pathways_check <- list(
+  Chromatin = c("KMT2D", "ARID1A", "SMARCA4", "ASXL3", "EP300"),
+  RTK_PI3K  = c("ERBB2", "ERBB4", "PIK3CA", "SMAD4"),
+  CellCycle = c("CDKN2A", "RB1"),
+  WNT       = c("FAT3", "FAT4", "CDH11"),
+  NOTCH     = c("NOTCH1", "NOTCH3")
+)
+
+for (pw in names(pathways_check)) {
+  genes_pw <- pathways_check[[pw]][pathways_check[[pw]] %in% rownames(combined_hits)]
+  altered <- colSums(combined_hits[genes_pw, , drop = FALSE]) > 0
+  cat(pw, "- altered:", sum(altered), "- unaltered:", sum(!altered), "\n")
+}
+```
+
+## SP4.4-3 Extended: Pathway Burden vs Activity at Scale
+
+The previous analysis was limited to the top 20 genes from Konsti's oncoprint — only 2–5 genes defined each pathway's burden, meaning most patients had a burden score of 0 and there was too little variation to detect any correlation. Here we fix both problems:
+
+1. **Burden**: instead of only the oncoprint top 20, we use `maf_filtered` (all protein-altering mutations, already quality-controlled in SP1) and `gistic_thresholdedbygene` (full GISTIC CNA data from SP2/Lilli) — covering all genes in each pathway
+2. **Pathway gene sets**: taken directly from the TCGA ESCA 2017 paper (Nature, "Integrated genomic characterisation of oesophageal carcinoma"), which defines pathway membership explicitly in its supplementary alteration tables. This gives 10–30 genes per pathway instead of 2–5.
+3. **Activity**: expanded from 2–4 hand-picked target genes to 6–8 established pathway readouts
+4. **Pathways**: we add NRF2 and TGF-beta — both defined in the TCGA paper and biologically relevant, with NRF2 being near-exclusive to ESCC
+
+The oncoprint genes from SP1 serve as anchor points: every gene already in the oncoprint top 20 is still included, now placed within its proper biological context as defined by the paper.
+
+```{r}
+# Pathway gene sets taken from the TCGA ESCA 2017 paper (Nature 2017,
+# "Integrated genomic characterisation of oesophageal carcinoma"),
+# Supplementary pathway alteration tables / Figure 3.
+# Genes marked with (*) also appear in the oncoprint top 20 (SP1).
+
+pathways_ext <- list(
+
+  # Chromatin remodelling — one of the most frequently altered pathways in both subtypes.
+  # Includes SWI/SNF complex members, KMT family methyltransferases, and histone modifiers.
+  Chromatin = c(
+    "KMT2A", "KMT2B", "KMT2C", "KMT2D",   # KMT2D*, KMT2C* in oncoprint
+    "ARID1A", "ARID1B", "ARID2",            # ARID1A* in oncoprint
+    "SMARCA4", "SMARCB1", "SMARCD1",        # SMARCA4* in oncoprint
+    "ASXL1", "ASXL2", "ASXL3",             # ASXL3* in oncoprint
+    "EP300", "CREBBP",                      # EP300* in oncoprint
+    "SETD2", "KDM5C", "KDM6A",
+    "NSD1", "PBRM1", "BAP1"
+  ),
+
+  # RTK/RAS/PI3K — receptor tyrosine kinase and downstream signalling.
+  # Combines ERBB, FGFR, PI3K and RAS branches as in the TCGA paper.
+  RTK_RAS_PI3K = c(
+    "EGFR", "ERBB2", "ERBB3", "ERBB4",     # ERBB2*, ERBB4* in oncoprint
+    "FGFR1", "FGFR2", "FGFR3",
+    "MET", "PDGFRA", "KIT",
+    "KRAS", "HRAS", "NRAS", "NF1", "BRAF", "RAF1",
+    "PIK3CA", "PIK3CB", "PIK3R1", "PIK3R2", # PIK3CA* in oncoprint
+    "PTEN", "AKT1", "AKT2", "AKT3",
+    "MTOR", "STK11", "TSC1", "TSC2"
+  ),
+
+  # Cell cycle — loss of G1/S checkpoint control is near-universal in ESCC.
+  # TP53 is included here as in the TCGA paper, given its role as cell cycle gatekeeper.
+  CellCycle = c(
+    "TP53",                                 # TP53* most mutated gene in oncoprint
+    "CDKN2A", "CDKN2B", "CDKN1A", "CDKN1B", # CDKN2A* in oncoprint
+    "CDK4", "CDK6",
+    "CCND1", "CCND2", "CCND3", "CCNE1", "CCNE2",
+    "RB1", "RBL1", "RBL2",                 # RB1* in oncoprint
+    "E2F1", "E2F2", "E2F3",
+    "MDM2", "MDM4"
+  ),
+
+  # WNT/Cadherin — includes classical WNT pathway components and FAT cadherins,
+  # which were specifically highlighted in the TCGA ESCA paper as recurrently mutated.
+  WNT = c(
+    "FAT1", "FAT2", "FAT3", "FAT4",        # FAT3*, FAT4* in oncoprint
+    "CDH1", "CDH2", "CDH11",               # CDH11* in oncoprint
+    "CTNNB1", "APC", "AXIN1", "AXIN2",
+    "RNF43", "ZNRF3",
+    "LRP5", "LRP6", "TCF7L2", "AMER1"
+  ),
+
+  # NOTCH signalling — includes receptors, ligands, and key regulators.
+  # FBXW7 is a critical negative regulator of NOTCH and is recurrently mutated in ESCC.
+  NOTCH = c(
+    "NOTCH1", "NOTCH2", "NOTCH3", "NOTCH4", # NOTCH1*, NOTCH3* in oncoprint
+    "JAG1", "JAG2",
+    "DLL1", "DLL3", "DLL4",
+    "FBXW7",
+    "MAML1", "MAML2", "MAML3", "RBPJ"
+  ),
+
+  # NRF2/oxidative stress — strongly enriched in ESCC (not EAC).
+  # NFE2L2 is the second most mutated gene in our oncoprint.
+  # KEAP1 and CUL3 are its primary negative regulators.
+  NRF2 = c(
+    "NFE2L2",                               # NFE2L2* 2nd most mutated in oncoprint
+    "KEAP1", "CUL3",
+    "NFE2L1", "SQSTM1"
+  ),
+
+  # TGF-beta / SMAD — relevant especially in EAC; SMAD4 loss is a key event.
+  TGF_beta = c(
+    "SMAD4", "SMAD2", "SMAD3",             # SMAD4* in oncoprint
+    "TGFBR1", "TGFBR2",
+    "ACVR1B", "ACVR2A", "ACVR2B",
+    "BMPR1A", "BMPR2"
+  )
+)
+```
+
+We build the SNV binary matrix from `maf_filtered` — which already excludes silent mutations, FLAG genes, and unreliable calls, as established in SP1. This covers all pathway genes, not just the oncoprint top 20.
+
+```{r}
+# collect all pathway genes
+all_pw_genes <- unique(unlist(pathways_ext))
+
+# subset maf_filtered to only genes that belong to at least one pathway
+maf_pw <- maf_filtered[maf_filtered$Hugo_Symbol %in% all_pw_genes, ]
+maf_pw$patient_12 <- substr(maf_pw$Tumor_Sample_Barcode, 1, 12)
+
+snv_pts <- unique(maf_pw$patient_12)
+
+snv_mat <- matrix(
+  FALSE,
+  nrow = length(all_pw_genes),
+  ncol = length(snv_pts),
+  dimnames = list(all_pw_genes, snv_pts)
+)
+
+# fill using index pairs — fast and avoids loops over all patients
+snv_mat[cbind(
+  match(maf_pw$Hugo_Symbol, rownames(snv_mat)),
+  match(maf_pw$patient_12,  colnames(snv_mat))
+)] <- TRUE
+
+cat("SNV matrix built: genes =", nrow(snv_mat), "| patients =", ncol(snv_mat), "\n")
+```
+
+For CNA we use `gistic_thresholdedbygene` directly (Lilli's SP2 data). GISTIC's thresholded scores use integers: ±2 = high-level event, ±1 = low-level event, 0 = neutral. We count a CNA as present when |score| ≥ 1, which is the standard GISTIC interpretation.
+
+```{r}
+# identify the patient columns in gistic_thresholdedbygene
+gistic_info_cols <- c("Gene.Symbol", "Locus.ID", "Cytoband")
+gistic_pt_cols   <- colnames(gistic_thresholdedbygene)[
+  !colnames(gistic_thresholdedbygene) %in% gistic_info_cols
+]
+
+# convert dot-separated barcodes to dash-separated, then trim to 12 chars
+gistic_pts_12 <- substr(gsub("\\.", "-", gistic_pt_cols), 1, 12)
+
+# filter gistic to pathway genes
+gistic_pw <- gistic_thresholdedbygene[
+  gistic_thresholdedbygene$Gene.Symbol %in% all_pw_genes,
+  c("Gene.Symbol", gistic_pt_cols)
+]
+
+gistic_pw_mat           <- as.matrix(gistic_pw[, -1])
+gistic_pw_mat           <- apply(gistic_pw_mat, 2, as.numeric)
+rownames(gistic_pw_mat) <- gistic_pw$Gene.Symbol
+colnames(gistic_pw_mat) <- gistic_pts_12
+
+# |value| >= 1 means a GISTIC-called copy number event
+cna_mat <- abs(gistic_pw_mat) >= 1
+
+cat("CNA matrix built: genes =", nrow(cna_mat), "| patients =", ncol(cna_mat), "\n")
+```
+
+A gene is counted as altered if it has EITHER a mutation OR a copy number event — same logic as SP4.3 but now covering all pathway genes.
+
+```{r}
+common_pts_ext   <- intersect(colnames(snv_mat), colnames(cna_mat))
+common_genes_ext <- intersect(rownames(snv_mat), rownames(cna_mat))
+
+combined_ext <- snv_mat[common_genes_ext, common_pts_ext] |
+                cna_mat[common_genes_ext, common_pts_ext]
+
+cat("Combined matrix: genes =", nrow(combined_ext), "| patients =", ncol(combined_ext), "\n")
+```
+
+Burden score: for each patient and pathway, count how many pathway genes are altered.
+
+```{r}
+burden_ext <- data.frame(Patient = colnames(combined_ext))
+
+for (pw in names(pathways_ext)) {
+  genes_avail <- pathways_ext[[pw]][pathways_ext[[pw]] %in% rownames(combined_ext)]
+  cat(pw, "- using", length(genes_avail), "of", length(pathways_ext[[pw]]), "pathway genes\n")
+  burden_ext[[pw]] <- colSums(combined_ext[genes_avail, , drop = FALSE])
+}
+
+head(burden_ext)
+```
+
+Add subtype.
+
+```{r}
+burden_ext$subtype <- sample_metadata[["paper_Histological Type"]][
+  match(burden_ext$Patient, substr(sample_metadata$bcr_patient_barcode, 1, 12))
+]
+
+table(burden_ext$subtype, useNA = "always")
+```
+
+Activity scores: same z-score averaging approach as SP4.3, but with 6–8 target genes per pathway instead of 2–4. Target genes are well-established transcriptional readouts of each pathway.
+
+```{r}
+target_genes_ext <- list(
+  Chromatin    = c("EZH2", "MYC", "TP63", "CDKN2A", "CCND1", "BRD4", "HDAC1", "HDAC2"),
+  RTK_RAS_PI3K = c("AKT1", "MTOR", "EGFR", "MYC", "CCND1", "VEGFA", "STAT3", "SRC"),
+  CellCycle    = c("E2F1", "CCNE1", "CDK4", "CDKN1A", "MDM2", "PCNA", "MKI67", "BCL2"),
+  WNT          = c("CTNNB1", "AXIN2", "CCND1", "CDH1", "VIM", "FN1", "TWIST1", "SNAI1"),
+  NOTCH        = c("HES1", "HEY1", "HEY2", "CCND1", "MYC", "NRARP", "DLL4"),
+  NRF2         = c("NQO1", "HMOX1", "GCLM", "GCLC", "TXNRD1", "SRXN1"),
+  TGF_beta     = c("SMAD7", "SNAI1", "TGFB1", "TGFB2", "TGFB3", "MMP2", "MMP9", "CDH1")
+)
+
+# trim TPM column names to 12 characters
+tpm_ext <- tpm_filtered
+colnames(tpm_ext) <- substr(colnames(tpm_ext), 1, 12)
+
+zscore_norm <- function(x) (x - mean(x, na.rm = TRUE)) / sd(x, na.rm = TRUE)
+
+activity_ext <- data.frame(Patient = colnames(tpm_ext))
+
+for (pw in names(target_genes_ext)) {
+  ids <- gene_info$gene_id[gene_info$gene_name %in% target_genes_ext[[pw]]]
+  ids <- ids[ids %in% rownames(tpm_ext)]
+  cat(pw, "- found", length(ids), "target genes in TPM\n")
+  if (length(ids) == 0) next
+  expr_z <- t(apply(tpm_ext[ids, , drop = FALSE], 1, zscore_norm))
+  activity_ext[[pw]] <- colMeans(expr_z, na.rm = TRUE)
+}
+
+head(activity_ext)
+```
+
+Merge burden and activity.
+
+```{r}
+combined_ext_df <- merge(
+  burden_ext, activity_ext,
+  by = "Patient",
+  suffixes = c("_burden", "_activity")
+)
+
+combined_ext_df <- combined_ext_df[!is.na(combined_ext_df$subtype), ]
+
+cat("Patients after merge:", nrow(combined_ext_df), "\n")
+table(combined_ext_df$subtype)
+```
+
+Spearman correlation between burden and activity, separately for ESCC and AC.
+
+```{r}
+pathways_vec <- names(pathways_ext)  # Chromatin, RTK_RAS_PI3K, CellCycle, WNT, NOTCH, NRF2, TGF_beta
+cor_results_ext <- list()
+
+for (pw in pathways_vec) {
+
+  escc_d <- combined_ext_df[combined_ext_df$subtype == "ESCC", ]
+  ac_d   <- combined_ext_df[combined_ext_df$subtype == "AC",   ]
+
+  bc <- paste0(pw, "_burden")
+  ac <- paste0(pw, "_activity")
+
+  cor_escc <- cor.test(escc_d[[bc]], escc_d[[ac]], method = "spearman")
+  cor_ac   <- cor.test(ac_d[[bc]],   ac_d[[ac]],   method = "spearman")
+
+  cat(pw, "\n")
+  cat("  ESCC: rho =", round(cor_escc$estimate, 3), "| p =", round(cor_escc$p.value, 3), "\n")
+  cat("  AC:   rho =", round(cor_ac$estimate,   3), "| p =", round(cor_ac$p.value,   3), "\n\n")
+
+  cor_results_ext[[length(cor_results_ext) + 1]] <- data.frame(
+    Pathway = pw, Subtype = "ESCC",
+    rho = as.numeric(cor_escc$estimate), p = cor_escc$p.value
+  )
+  cor_results_ext[[length(cor_results_ext) + 1]] <- data.frame(
+    Pathway = pw, Subtype = "AC",
+    rho = as.numeric(cor_ac$estimate), p = cor_ac$p.value
+  )
+}
+
+cor_df_ext <- do.call(rbind, cor_results_ext)
+cor_df_ext$Pathway <- factor(cor_df_ext$Pathway, levels = pathways_vec)
+```
+
+Scatter plot: burden vs activity for each pathway, split by subtype.
+
+```{r fig.width=16, fig.height=9}
+plot_ext <- do.call(rbind, lapply(pathways_vec, function(pw) {
+  data.frame(
+    Patient  = combined_ext_df$Patient,
+    subtype  = combined_ext_df$subtype,
+    burden   = combined_ext_df[[paste0(pw, "_burden")]],
+    activity = combined_ext_df[[paste0(pw, "_activity")]],
+    pathway  = pw
+  )
+}))
+
+plot_ext$pathway <- factor(plot_ext$pathway, levels = pathways_vec)
+
+ggplot(plot_ext, aes(x = burden, y = activity, color = subtype)) +
+  geom_point(
+    alpha    = 0.6,
+    size     = 2,
+    position = position_jitter(width = 0.15, height = 0)
+  ) +
+  facet_wrap(~ pathway, nrow = 2, ncol = 4, scales = "free_x") +
+  scale_color_manual(values = c("ESCC" = "steelblue", "AC" = "firebrick")) +
+  scale_x_continuous(breaks = function(x) seq(floor(min(x)), ceiling(max(x)), by = 2)) +
+  labs(
+    x     = "Pathway burden score (no. genes altered by SNV or CNA)",
+    y     = "Pathway activity score (mean z-score of target genes)",
+    color = "Subtype"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    strip.background = element_rect(fill = "grey95"),
+    strip.text       = element_text(face = "bold"),
+    legend.position  = "bottom"
+  )
+```
+
+Heatmap of Spearman correlations.
+
+```{r fig.width=5, fig.height=5}
+ggplot(cor_df_ext, aes(x = Subtype, y = Pathway, fill = rho)) +
+  geom_tile(color = "white", linewidth = 0.8) +
+  geom_text(
+    aes(label = sprintf("%.2f", rho)),
+    size     = 4,
+    fontface = "bold"
+  ) +
+  scale_fill_gradient2(
+    low      = "firebrick",
+    mid      = "white",
+    high     = "steelblue",
+    midpoint = 0,
+    limits   = c(-0.5, 0.5),
+    name     = expression(rho)
+  ) +
+  labs(
+    title    = "Pathway Burden vs Activity — Extended Analysis",
+    subtitle = "Spearman rho, computed separately per subtype"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid      = element_blank(),
+    axis.title      = element_blank(),
+    plot.title      = element_text(face = "bold"),
+    legend.position = "right"
+  )
+```
+
