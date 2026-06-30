@@ -124,58 +124,53 @@ dev.off()
 
 ```
 
+
+
+
 ```{r}
-# heatmap of top 50 most significant genes
-# this shows the expression pattern across all patients visually
-
-# get top 50 most significant genes
-top_genes <- head(results[order(results$p_adj), "gene"], 50)
-
-# subset TPM matrix to those genes and only ESCC + EAC patients
+# heatmap of top 50 DEGs, ESCC patients first then EAC
 heatmap_matrix <- tpm_filtered[top_genes, c(escc_barcodes, eac_barcodes)]
-
-# log transform for better visualization
 heatmap_matrix <- log2(heatmap_matrix + 1)
-
-# add readable gene names as row names
 rownames(heatmap_matrix) <- results$gene_name[match(top_genes, results$gene)]
 
-# color bar on top to show which patients are ESCC and which are EAC
-col_colors <- ifelse(colnames(heatmap_matrix) %in% escc_barcodes, "darkgreen", "orange")
+my_cols <- colorRampPalette(c("steelblue", "white", "firebrick"))(100)
+col_colors <- c(rep("darkgreen", length(escc_barcodes)), rep("orange", length(eac_barcodes)))
 
-# plot heatmap
+pdf("heatmap_top50_DEGs.pdf", width = 14, height = 10)
+
 heatmap(as.matrix(heatmap_matrix),
-        ColSideColors = col_colors,
-        main = "Top 50 DEGs: ESCC vs EAC",
-        scale = "row",
-        labCol = NA)
-
-legend("topright", legend = c("ESCC", "EAC"), 
-       fill = c("darkgreen", "orange"))
-```
-
-
-```{r}
-# heatmap of top 50 DEGs, patients ordered by subtype
-heatmap_matrix <- tpm_filtered[top_genes, c(escc_barcodes, eac_barcodes)]
-heatmap_matrix <- log2(heatmap_matrix + 1)
-rownames(heatmap_matrix) <- results$gene_name[match(top_genes, results$gene)]
-
-col_order <- c(escc_barcodes, eac_barcodes)
-col_colors <- ifelse(col_order %in% escc_barcodes, "darkgreen", "orange")
-
-heatmap(as.matrix(heatmap_matrix[, col_order]),
         ColSideColors = col_colors,
         main = "Top 50 DEGs: ESCC vs EAC",
         scale = "row",
         labCol = NA,
         Colv = NA,
-        col = colorRampPalette(c("steelblue", "white", "firebrick"))(100))
+        margins = c(2, 10),
+        col = my_cols)
 
-legend("topright", legend = c("ESCC", "EAC"), 
-       fill = c("darkgreen", "orange"))
-#SunnaryL the two subtypes are clearly distinct from one and other 
+# reset layout so we can add legends on top
+layout(1)
+par(new = TRUE, fig = c(0, 1, 0, 1), mar = c(0, 0, 0, 0))
+plot.new()
 
+# subtype legend
+legend("topleft", legend = c("ESCC", "EAC"),
+       fill = c("darkgreen", "orange"),
+       title = "Subtype", cex = 0.9, bty = "n")
+
+# gradient bar
+for (i in 1:50) {
+  rect(0.01, 0.05 + (i - 1) * 0.004, 0.04, 0.05 + i * 0.004,
+       col = my_cols[i * 2], border = NA)
+}
+rect(0.01, 0.05, 0.04, 0.25, border = "black")
+text(0.05, 0.05, "Low", adj = 0, cex = 0.7)
+text(0.05, 0.15, "0", adj = 0, cex = 0.7)
+text(0.05, 0.25, "High", adj = 0, cex = 0.7)
+text(0.025, 0.27, "Row z-score", adj = 0.5, cex = 0.7)
+
+dev.off()
+
+# Summary: the two subtypes are clearly distinct from each other
 ```
 
 ```{r}
@@ -221,17 +216,6 @@ mutation_counts
 
 ```
 
-```{r}
-# fisher test for each gene in top 50
-fisher_results <- apply(mutation_counts, 1, function(x) {
-  # make a 2x2 table: mutated vs not mutated, ESCC vs EAC
-  n_eac <- sum(pca_df$subtype == "EAC", na.rm = TRUE)
-  n_escc <- sum(pca_df$subtype == "ESCC", na.rm = TRUE)
-  mat <- matrix(c(x[1], n_eac - x[1], x[2], n_escc - x[2]), nrow = 2)
-  fisher.test(mat)$p.value
-})
 
-fisher_results
-```
 
 
