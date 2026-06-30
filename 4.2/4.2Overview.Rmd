@@ -145,6 +145,7 @@ heatmap(as.matrix(heatmap_matrix),
         labCol = NA,
         Colv = NA,
         margins = c(2, 10),
+        cexRow = 0.8,
         col = my_cols)
 
 # reset layout so we can add legends on top
@@ -155,7 +156,7 @@ plot.new()
 # subtype legend
 legend("topleft", legend = c("ESCC", "EAC"),
        fill = c("darkgreen", "orange"),
-       title = "Subtype", cex = 0.9, bty = "n")
+       title = "Subtype", cex = 1.1, bty = "n")
 
 # gradient bar
 for (i in 1:50) {
@@ -163,10 +164,10 @@ for (i in 1:50) {
        col = my_cols[i * 2], border = NA)
 }
 rect(0.01, 0.05, 0.04, 0.25, border = "black")
-text(0.05, 0.05, "Low", adj = 0, cex = 0.7)
-text(0.05, 0.15, "0", adj = 0, cex = 0.7)
-text(0.05, 0.25, "High", adj = 0, cex = 0.7)
-text(0.025, 0.27, "Row z-score", adj = 0.5, cex = 0.7)
+text(0.05, 0.05, "Low", adj = 0, cex = 0.9)
+text(0.05, 0.15, "0", adj = 0, cex = 0.9)
+text(0.05, 0.25, "High", adj = 0, cex = 0.9)
+text(0.025, 0.28, "Row z-score", adj = 0.5, cex = 0.9)
 
 dev.off()
 
