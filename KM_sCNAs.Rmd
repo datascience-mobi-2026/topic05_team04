@@ -35,7 +35,7 @@ else {
     group2_name <- "Deleted"
   }
   
-group_category <- paste0(inv_gene, " sCNA")
+group_category <- paste0(inv_gene, " Copy Number Status")
   
 
 days_to_death1 <- days_to_death[group1]
@@ -156,7 +156,7 @@ for (i in events_all) {
 stat1   <- (observed1 - expected1)^2 / variance
 p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
 
-color_values <- c("steelblue", "firebrick")
+color_values <- c("firebrick", "steelblue")
 names(color_values) <- c(group1_name, group2_name)
 
 ggplot() +
@@ -179,8 +179,8 @@ ggplot() +
   ) +
   labs(title = paste0("Kaplan-Meier Curves: ", group_category), 
        x = "Days", 
-       y = "Survival probability", 
-       color = group_category) +
+       y = "Survival probability",
+       color = "Status") +
 
   scale_y_continuous(
     limits = c(0, 100),
@@ -189,7 +189,7 @@ ggplot() +
 
   theme_classic(base_size = 14) +
   theme(
-    plot.title = element_text(hjust = 0.5),
+    plot.title = element_text(face = "bold", size = 14),
     axis.text = element_text(color = "black"),
     legend.position = c(0.82, 0.82),
     legend.background = element_blank(),
@@ -461,7 +461,7 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
 ```{r}
 library(ggrepel)
 
-genes_to_label <- c("NAP1L4", "HPCAL1", "SHROOM3", "SAP25", "POP4", "BCL7C", "IGF2", "H19", "VSNL1")
+genes_to_label <- c("NAP1L4", "HPCAL1", "SHROOM3", "SAP25", "POP4", "BCL7C")
 label_df <- results_genome[results_genome$gene %in% genes_to_label, ]
 
 ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
@@ -492,7 +492,7 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
     axis.text.y = element_text(size = 9),
     panel.grid.minor = element_blank(),
     panel.grid.major.x = element_blank(),
-    plot.title = element_text(face = "plain", size = 14),
+    plot.title = element_text(face = "bold", size = 14),
     plot.subtitle = element_text(size = 10, color = "grey40"),
     legend.position = "top",
     legend.title = element_text(size = 10),

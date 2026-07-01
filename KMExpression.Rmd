@@ -19,8 +19,8 @@ km_gene <- function(inv_gene) {
     cat("Gene not found:", inv_gene, "\n")
     return(NULL)
   }
-group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.5))
-group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.5))
+group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.75))
+group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.25))
 group1_name <- "High"
 group2_name <- "Low"
 group_category <- paste0(inv_gene, " Expression")
@@ -144,7 +144,7 @@ for (i in events_all) {
 stat1   <- (observed1 - expected1)^2 / variance
 p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
 
-color_values <- c("steelblue", "firebrick")
+color_values <- c("firebrick", "steelblue")
 names(color_values) <- c(group1_name, group2_name)
 
 ggplot() +
@@ -190,7 +190,7 @@ ggplot() +
 
   theme_classic(base_size = 14) +
   theme(
-    plot.title = element_text(hjust = 0.5),
+    plot.title = element_text(face = "bold", size = 14),
     axis.text = element_text(color = "black"),
     legend.position = c(0.82, 0.82),
     legend.background = element_blank(),
