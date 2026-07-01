@@ -225,7 +225,7 @@ library(ggrepel)
 
 max_lfc <- max(abs(results_ttest$log_fold_change), na.rm = TRUE)
 
-genes_with_labels <- c("UBE2C", "MMP3", "MMP1", "CXCL8", "HOXC10", "LIPF", "CXCL1", "CDCA3", "MT1M", "MYPL2", "ATP4B", "PGA5", "ATP4A", "GKN1")
+genes_with_labels <- c("UBE2C", "MMP3", "MMP1", "CXCL8", "HOXC10", "LIPF", "CXCL1", "CDCA3", "MT1M", "MYPL2", "ATP4B", "PGA5", "ATP4A", "GKN1", "DBF4", "NEK2")
 
 results_ttest$group <- "Not significant"
 results_ttest$group[
