@@ -461,7 +461,7 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
 ```{r}
 library(ggrepel)
 
-genes_to_label <- c("NAP1L4", "HPCAL1", "SHROOM3", "SAP25", "POP4", "BCL7C", "IGF2", "H19")
+genes_to_label <- c("NAP1L4", "HPCAL1", "SHROOM3", "SAP25", "POP4", "BCL7C", "IGF2", "H19", "VSNL1")
 label_df <- results_genome[results_genome$gene %in% genes_to_label, ]
 
 ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
@@ -748,6 +748,7 @@ legend("topright", legend = c("Higher in ESCC", "Higher in EAC", "Not significan
        fill = c("firebrick", "steelblue", "grey70"), cex = 0.8)
 
 ```
+
 ```{r}
 BiocManager::install("maftools")
 library(maftools)
@@ -758,5 +759,8 @@ data(famous_oncogenes)
 
 ```{r}
 km_scna("IGF2")
+```
+```{r}
+km_gene("NMT1")
 ```
 
