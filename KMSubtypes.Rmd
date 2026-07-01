@@ -271,7 +271,7 @@ for (i in events_all) {
 
 stat1   <- (observed1 - expected1)^2 / variance
 p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
-color_values <- c("steelblue", "firebrick")
+color_values <- c("orange", "darkgreen")
 names(color_values) <- c("ESCC", "EAC")
 
 ggplot() +
@@ -289,6 +289,7 @@ ggplot() +
 ```
 Optic enhancement:
 ```{r}
+color_values <- c("orange", "darkgreen")
 ggplot() +
   geom_step(
     data = df_surv1,
