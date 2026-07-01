@@ -305,8 +305,8 @@ violin_df <- do.call(rbind, lapply(candidate_genes, function(g) {
 
   # Gruppe zuweisen: +2 = amplifiziert, alles andere = nicht-amplifiziert
   gruppe <- ifelse(thresh_matched == "2",
-                   "Amplifiziert\n(GISTIC = +2)",
-                   "Nicht-amplifiziert\n(GISTIC \u2264 +1)")
+                   "Amplified\n(GISTIC = +2)",
+                   "Non-amplified\n(GISTIC \u2264 +1)")
 
   data.frame(gen = g, expression = as.numeric(expr_vals), gruppe = gruppe)
 })) |> na.omit()
@@ -314,8 +314,8 @@ violin_df <- do.call(rbind, lapply(candidate_genes, function(g) {
 # Wilcoxon-Test: ist der Unterschied zwischen den Gruppen signifikant?
 pvals <- sapply(candidate_genes, function(g) {
   sub_df <- violin_df[violin_df$gen == g, ]
-  amp    <- sub_df$expression[sub_df$gruppe == "Amplifiziert\n(GISTIC = +2)"]
-  namp   <- sub_df$expression[sub_df$gruppe == "Nicht-amplifiziert\n(GISTIC \u2264 +1)"]
+  amp    <- sub_df$expression[sub_df$gruppe == "Amplified\n(GISTIC = +2)"]
+  namp   <- sub_df$expression[sub_df$gruppe == "Non-amplified\n(GISTIC \u2264 +1)"]
   wilcox.test(amp, namp)$p.value
 })
 
@@ -343,11 +343,11 @@ ggplot(violin_df, aes(x = gruppe, y = expression, fill = gruppe)) +
   ) +
   facet_wrap(~ gen, nrow = 1) +
   scale_fill_manual(values = c(
-    "Amplifiziert\n(GISTIC = +2)"       = "firebrick",
-    "Nicht-amplifiziert\n(GISTIC \u2264 +1)" = "steelblue"
+    "Amplified\n(GISTIC = +2)"       = "firebrick",
+    "Non-amplified\n(GISTIC \u2264 +1)" = "steelblue"
   )) +
   labs(
-    title = "Expression: Amplifiziert vs. Nicht-amplifiziert",
+    title = "Expression: Amplified vs. Non-Amplified",
     x     = NULL,
     y     = "Expression (log2 TPM + 1)"
   ) +
