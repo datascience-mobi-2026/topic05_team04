@@ -295,7 +295,8 @@ ggplot(violin_df, aes(x = group, y = expression, fill = group)) +
             inherit.aes = FALSE, size = 3.5, fontface = "italic") +
   facet_wrap(~ gene, nrow = 1) +
   scale_fill_manual(values = c("amplified (GISTIC = +2)" = "firebrick", "not amplified" = "steelblue")) +
-  labs(title = "Expression: amplified vs. not amplified",
+  scale_x_discrete(labels = c("amplified (GISTIC = +2)" = "amplified", "not amplified" = "not amplified")) +
+  labs(title = "sCNA expression: amplified (GISTIC = +2) vs. not amplified",
        x = NULL,
        y = "Expression (log2 TPM + 1)") +
   theme_bw(base_size = 12) +
