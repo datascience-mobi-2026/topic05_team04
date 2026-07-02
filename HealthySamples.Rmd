@@ -86,30 +86,38 @@ ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = Sample)) +
   theme_minimal()
 ```
 ```{r}
-pca_df_ac_total <- as.data.frame(pca_result_ac_total$x[, 1:2])
-variance <- summary(pca_result_ac_total)$importance[2, 1:2] * 100
-pca_df_ac_total$Sample <- colData(data_se)$tissue_type[eac_with_healthy]
-ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = Sample)) +
-  geom_point(size = 1, alpha = 0.85) +
+# pca_df_ac_total <- as.data.frame(pca_result_ac_total$x[, 1:2])
+# variance <- summary(pca_result_ac_total)$importance[2, 1:2] * 100
+# pca_df_ac_total$Sample <- colData(data_se)$tissue_type[eac_with_healthy]
+
+pca_plot <- ggplot(
+  pca_df_ac_total,
+  aes(x = PC1, y = PC2, color = Sample)
+) +
+  geom_point(
+    size = 1.0,
+    alpha = 0.95
+  ) +
 
   stat_ellipse(
     aes(fill = Sample),
     geom = "polygon",
-    alpha = 0.15,
+    alpha = 0.22,
     color = NA
   ) +
 
   scale_color_manual(values = c(
-    "Tumor" = "firebrick",
-    "Normal" = "steelblue"
+    "Tumor" = "red3",
+    "Normal" = "dodgerblue3"
   )) +
+
   scale_fill_manual(values = c(
-    "Tumor" = "firebrick",
-    "Normal" = "steelblue"
+    "Tumor" = "red3",
+    "Normal" = "dodgerblue3"
   )) +
 
   labs(
-    title = "Principal Component Analysis of EAC Expression Data",
+    title = "PCA of EAC Expression Data",
     x = paste0("PC1 (", round(variance[1], 1), "% variance)"),
     y = paste0("PC2 (", round(variance[2], 1), "% variance)"),
     color = "Sample type"
@@ -117,21 +125,41 @@ ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = Sample)) +
 
   coord_equal() +
 
-  theme_minimal(base_size = 14) +
+  theme_minimal(base_size = 24) +
   theme(
     plot.title = element_text(
       hjust = 0.5,
       face = "bold",
-      size = 16
+      size = 23
     ),
-    axis.title = element_text(face = "bold"),
-    axis.text = element_text(color = "black"),
+    axis.title = element_text(
+      size = 18,
+      face = "bold"
+    ),
+    axis.text = element_text(
+      size = 18,
+      color = "black"
+    ),
+    axis.line = element_line(
+      color = "black",
+      linewidth = 0.8
+    ),
     panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(color = "grey90"),
-    axis.line = element_line(color = "black"),
-    legend.title = element_text(face = "bold"),
+    panel.grid.major = element_line(
+      color = "grey88",
+      linewidth = 0.5
+    ),
+    legend.title = element_text(
+      size = 15,
+      face = "bold"
+    ),
+    legend.text = element_text(
+      size = 13
+    ),
+    legend.key.size = unit(1.1, "cm"),
     legend.position = "right"
   )
+pca_plot
 ```
 
 
@@ -244,7 +272,7 @@ ggplot(
 ) +
   geom_point(
     aes(color = group),
-    size = 0.1
+    size = 0.05
   ) +
 
   geom_vline(
@@ -285,19 +313,44 @@ geom_label_repel(
   ) +
 
   labs(
-    title = "Volcano plot: Tumor vs Normal samples",
+    title = "Volcano plot: Tumor vs Normal",
     x = expression(log[2]~fold~change~"(Tumor vs Normal)"),
     y = expression(-log[10]~adjusted~italic(p))
   ) +
 
-theme_classic(base_size = 14) +
+theme_classic(base_size = 24) +
 theme(
   plot.title = element_text(
     hjust = 0.5,
     face = "bold",
-    size = 15
+    size = 24
+  ),
+  axis.title.x = element_text(
+    size = 20,
+    face = "bold",
+    margin = margin(t = 15)
+  ),
+  axis.title.y = element_text(
+    size = 20,
+    face = "bold",
+    margin = margin(r = 15)
+  ),
+  axis.text = element_text(
+    size = 20
+  ),
+  axis.line = element_line(
+    linewidth = 0.8
+  ),
+  axis.ticks = element_line(
+    linewidth = 0.8
   ),
   legend.position = "none"
+)
+ggsave(
+  "volcano_plot.png",
+  width = 8,
+  height = 6,
+  dpi = 600
 )
 ```
 
@@ -310,55 +363,118 @@ Checkpoint-inhibitor ligands:
 ```{r}
 checkpoint_genes <- c("CD274", "CD276", "IDO1", "PDCD1LG2", "CD80", "CD86")
 
-checkpoint_gene_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name %in% checkpoint_genes]
-tpm_checkpoint <- tpm_matrix[checkpoint_gene_id, c(tumor_samples_matched, healthy_samples_sorted)]
+checkpoint_gene_id <- rownames(rowData(data_se))[
+  rowData(data_se)$gene_name %in% checkpoint_genes
+]
 
-rownames(tpm_checkpoint) <- rowData(data_se)$gene_name[match(checkpoint_gene_id,rownames(rowData(data_se)))]
+tpm_checkpoint <- tpm_matrix[
+  checkpoint_gene_id,
+  c(tumor_samples_matched, healthy_samples_sorted)
+]
+
+rownames(tpm_checkpoint) <- rowData(data_se)$gene_name[
+  match(checkpoint_gene_id, rownames(rowData(data_se)))
+]
 
 checkpoint_df <- data.frame(
-  gene       = rep(rownames(tpm_checkpoint), ncol(tpm_checkpoint)),
+  gene = rep(rownames(tpm_checkpoint), ncol(tpm_checkpoint)),
   expression = as.vector(log2(tpm_checkpoint + 1)),
-  group      = rep(c(rep("Tumor",   length(tumor_samples_matched)),
-                     rep("Healthy", length(healthy_samples_sorted))),
-                   each = nrow(tpm_checkpoint))
+  group = rep(
+    c(rep("Tumor", length(tumor_samples_matched)),
+      rep("Healthy", length(healthy_samples_sorted))),
+    each = nrow(tpm_checkpoint)
+  )
 )
 
-ggplot(checkpoint_df, aes(x = gene, y = expression, fill = group)) +
+checkpoint_df$gene <- factor(
+  checkpoint_df$gene,
+  levels = c("CD274", "PDCD1LG2", "CD276", "IDO1", "CD80", "CD86"),
+  labels = c("PD-L1", "PD-L2", "B7-H3", "IDO1", "CD80", "CD86")
+)
 
+pvals <- sapply(levels(checkpoint_df$gene), function(g) {
+  t.test(
+    expression ~ group,
+    data = subset(checkpoint_df, gene == g)
+  )$p.value
+})
+
+levels(checkpoint_df$gene) <- paste0(
+  levels(checkpoint_df$gene),
+  "\n",
+  "p = ",
+  signif(pvals, 3)
+)
+
+checkpoint_plot <- ggplot(
+  checkpoint_df,
+  aes(x = gene, y = expression, fill = group)
+) +
   geom_boxplot(
-    width = 0.65,
-    alpha = 0.8,
+    width = 0.9,
+    alpha = 0.9,
     colour = "black",
-    linewidth = 0.3,
-    outlier.size = 1.2,
-    outlier.alpha = 0.5
+    linewidth = 0.7,
+    outlier.size = 2.3,
+    outlier.alpha = 0.7
   ) +
-
   scale_fill_manual(values = c(
     "Tumor" = "firebrick",
     "Healthy" = "steelblue"
   )) +
-
+  scale_x_discrete(expand = expansion(mult = c(0.1, 0.1))) +
   labs(
-    title = "Checkpoint Ligand Expression: Tumor vs Healthy",
+    title = "Checkpoint Ligand Expression",
     x = NULL,
     y = expression(log[2](TPM + 1))
   ) +
-
-  theme_classic(base_size = 14) +
+  theme_classic(base_size = 20) +
   theme(
     plot.title = element_text(
       hjust = 0.5,
+      face = "bold",
+      size = 24
+    ),
+    axis.title.y = element_text(
+      size = 20,
       face = "bold"
     ),
     axis.text.x = element_text(
-      angle = 45,
-      hjust = 1,
-      face = "italic"
+      size = 16,
+      face = "plain",
+      margin = margin(t = 8)
+    ),
+    axis.text.y = element_text(
+      size = 20
+    ),
+    axis.line = element_line(
+      linewidth = 0.8
+    ),
+    axis.ticks = element_line(
+      linewidth = 0.8
     ),
     legend.position = "top",
-    legend.title = element_blank()
+    legend.title = element_blank(),
+    legend.text = element_text(
+      size = 20
+    ),
+    plot.margin = margin(
+      t = 35,
+      r = 20,
+      b = 35,
+      l = 20
+    )
   )
+
+ggsave(
+  "checkpoint_expression.png",
+  checkpoint_plot,
+  width = 15,
+  height = 4,
+  units = "in",
+  dpi = 600,
+  bg = "white"
+)
 ```
 Almost all checkpoint genes show upregulation in tumor compared to healthy samples. However, this can be the case for many genes, so significance testing is required.
 Among the checkpoint genes, CTL4 is particularly upregulated in tumor cells. The expression level for both tissue types can be visualized for all patients with matched healthy samples. A plot like this could guide therapy decisions for using checkpoint inhibitors based on each cancer.
@@ -451,6 +567,7 @@ barplot(-log10(p_vals_checkpoint),
 ```{r}
 results_ttest[order(results_ttest$score, decreasing = TRUE),]
 ```
+
 
 
 
