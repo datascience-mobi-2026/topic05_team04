@@ -53,21 +53,75 @@ ggplot(pca_df, aes(x = PC1, y = PC2)) +
 
 Distinguish EAC from ESCC:
 ```{r}
-metadata_tumor <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
+metadata_tumor <- colData(data_se)[colData(data_se)$tissue_type == "Tumor", ]
+pca_df <- as.data.frame(pca_result$x[, 1:2])
 pca_df$subtype <- metadata_tumor[, "paper_Histological Type"]
+pca_df <- pca_df[pca_df$subtype %in% c("AC", "ESCC"), ]
+pca_df$subtype <- droplevels(factor(pca_df$subtype))
 
-ggplot(pca_df, aes(x = PC1, y = PC2, color = subtype)) +
-  geom_point() +
-  scale_color_manual(
-    values = c(
-      "AC" = "firebrick",
-      "ESCC" = "steelblue")) +
-  labs(
-    title = "PCA – TCGA-ESCA Expression Data",
-    x = paste0("PC1 (", round(variance[1], 1), "%)"),
-    y = paste0("PC2 (", round(variance[2], 1), "%)")
+ggplot(
+  pca_df,
+  aes(x = PC1, y = PC2, color = subtype)
+) +
+  geom_point(
+    size = 1.0,
+    alpha = 0.95
   ) +
-  theme_minimal()
+  stat_ellipse(
+    aes(fill = subtype),
+    geom = "polygon",
+    alpha = 0.22,
+    color = NA
+  ) +
+  scale_color_manual(values = c(
+    "AC" = "orange",
+    "ESCC" = "darkgreen"
+  )) +
+  scale_fill_manual(values = c(
+    "AC" = "orange",
+    "ESCC" = "darkgreen"
+  )) +
+  labs(
+    title = "PCA of Expression Data: Subtypes",
+    x = paste0("PC1 (", round(variance[1], 1), "% variance)"),
+    y = paste0("PC2 (", round(variance[2], 1), "% variance)"),
+    color = "Histological subtype"
+  ) +
+  coord_equal() +
+  theme_minimal(base_size = 24) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 23
+    ),
+    axis.title = element_text(
+      size = 18,
+      face = "bold"
+    ),
+    axis.text = element_text(
+      size = 18,
+      color = "black"
+    ),
+    axis.line = element_line(
+      color = "black",
+      linewidth = 0.8
+    ),
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(
+      color = "grey88",
+      linewidth = 0.5
+    ),
+    legend.title = element_text(
+      size = 15,
+      face = "bold"
+    ),
+    legend.text = element_text(
+      size = 13
+    ),
+    legend.key.size = unit(1.1, "cm"),
+    legend.position = "right"
+  )
 ```
 
 k-means clustering:
