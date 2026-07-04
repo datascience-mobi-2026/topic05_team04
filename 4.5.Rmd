@@ -282,7 +282,7 @@ intersect(top1000_ampl$gene, top1000_expr$gene_name)
 
 ```{r violin_plot, fig.width=10, fig.height=6}
 # Die drei Top-Kandidaten, die wir vergleichen wollen
-candidate_genes <- c("CXCL1", "MMP3", "CDCA3", "DBF4", "NEK2")
+candidate_genes <- c("CDCA3", "DBF4", "NEK2")
 
 violin_df <- do.call(rbind, lapply(candidate_genes, function(g) {
 
@@ -371,7 +371,7 @@ violin_plot <- ggplot(
     "Non-amplified" = "steelblue"
   )) +
   labs(
-    title = "Expression of Overexpressed Genes by Amplification Status",
+    title = "Gene Overexpression by Amplification Status",
     x = NULL,
     y = expression(log[2](TPM + 1))
   ) +
@@ -380,22 +380,22 @@ violin_plot <- ggplot(
     plot.title = element_text(
       hjust = 0.5,
       face = "bold",
-      size = 26
+      size = 20
     ),
     axis.title = element_text(
-      size = 22,
+      size = 13,
       face = "bold"
     ),
     axis.text.x = element_text(
-      size = 16,
+      size = 13,
       color = "black"
     ),
     axis.text.y = element_text(
-      size = 16,
+      size = 13,
       color = "black"
     ),
     strip.text = element_text(
-      size = 18,
+      size = 15,
       face = "bold"
     ),
     legend.position = "none",
@@ -406,8 +406,8 @@ violin_plot <- ggplot(
 ggsave(
   "candidate_gene_violins.png",
   violin_plot,
-  width = 16,
-  height = 4.5,
+  width = 12,
+  height = 6,
   dpi = 600,
   bg = "white"
 )
