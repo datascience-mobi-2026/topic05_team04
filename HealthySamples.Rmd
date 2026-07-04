@@ -253,7 +253,7 @@ library(ggrepel)
 
 max_lfc <- max(abs(results_ttest$log_fold_change), na.rm = TRUE)
 
-genes_with_labels <- c("UBE2C", "MMP3", "MMP1", "CXCL8", "HOXC10", "LIPF", "CXCL1", "CDCA3", "MT1M", "MYPL2", "ATP4B", "PGA5", "ATP4A", "GKN1", "DBF4", "NEK2")
+genes_with_labels <- c("UBE2C", "MMP3", "MMP1", "CXCL8", "HOXC10", "LIPF", "CXCL1", "CDCA3", "MT1M", "MYPL2", "ATP4B", "PGA5", "ATP4A", "GKN1", "DBF4", "NEK2", "CD86")
 
 results_ttest$group <- "Not significant"
 results_ttest$group[
@@ -313,7 +313,7 @@ geom_label_repel(
   ) +
 
   labs(
-    title = "Volcano plot: Tumor vs Normal",
+    title = "Volcano Plot: Tumor vs Normal",
     x = expression(log[2]~fold~change~"(Tumor vs Normal)"),
     y = expression(-log[10]~adjusted~italic(p))
   ) +
@@ -348,7 +348,7 @@ theme(
 )
 ggsave(
   "volcano_plot.png",
-  width = 8,
+  width = 12,
   height = 6,
   dpi = 600
 )
