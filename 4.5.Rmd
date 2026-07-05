@@ -282,77 +282,135 @@ intersect(top1000_ampl$gene, top1000_expr$gene_name)
 
 ```{r violin_plot, fig.width=10, fig.height=6}
 # Die drei Top-Kandidaten, die wir vergleichen wollen
-candidate_genes <- c("NEK2", "DBF4", "CDCA3")
+candidate_genes <- c("CDCA3", "DBF4", "NEK2")
 
-# Für jedes Gen: Expressionswerte + Gruppeninfo (amplifiziert vs. nicht) zusammenbauen
 violin_df <- do.call(rbind, lapply(candidate_genes, function(g) {
 
-  # Ensembl-ID des Gens heraussuchen
   gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == g][1]
 
-  # Thresholded GISTIC-Werte für dieses Gen (gibt an: -2, -1, 0, +1 oder +2 pro Patient)
-  thresh_row      <- gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -c(1,2,3)]
-  thresh_vals     <- as.character(unlist(thresh_row))
-  thresh_barcodes <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-c(1,2,3)]), 1, 12)
+  thresh_row <- gistic_thresholdedbygene[
+    gistic_thresholdedbygene$Gene.Symbol == g, -c(1,2,3)
+  ]
+  thresh_vals <- as.character(unlist(thresh_row))
+  thresh_barcodes <- substr(
+    gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-c(1,2,3)]),
+    1, 12
+  )
 
-  # Expressionswerte aus der Tumor-TPM-Matrix
-  expr_vals     <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
   expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
 
-  # Patienten abgleichen
-  matched_idx    <- match(expr_barcodes, thresh_barcodes)
+  matched_idx <- match(expr_barcodes, thresh_barcodes)
   thresh_matched <- thresh_vals[matched_idx]
 
-  # Gruppe zuweisen: +2 = amplifiziert, alles andere = nicht-amplifiziert
-  gruppe <- ifelse(thresh_matched == "2",
-                   "Amplified\n(GISTIC = +2)",
-                   "Non-amplified\n(GISTIC \u2264 +1)")
+  gruppe <- ifelse(
+    thresh_matched == "2",
+    "Amplified",
+    "Non-amplified"
+  )
 
-  data.frame(gen = g, expression = as.numeric(expr_vals), gruppe = gruppe)
+  data.frame(
+    gen = g,
+    expression = as.numeric(expr_vals),
+    gruppe = gruppe
+  )
 })) |> na.omit()
 
-# Wilcoxon-Test: ist der Unterschied zwischen den Gruppen signifikant?
 pvals <- sapply(candidate_genes, function(g) {
   sub_df <- violin_df[violin_df$gen == g, ]
-  amp    <- sub_df$expression[sub_df$gruppe == "Amplified\n(GISTIC = +2)"]
-  namp   <- sub_df$expression[sub_df$gruppe == "Non-amplified\n(GISTIC \u2264 +1)"]
+  amp <- sub_df$expression[sub_df$gruppe == "Amplified"]
+  namp <- sub_df$expression[sub_df$gruppe == "Non-amplified"]
   wilcox.test(amp, namp)$p.value
 })
 
-# p-Werte lesbar formatieren
-pval_labels <- ifelse(pvals < 0.001, "p < 0.001",
-               ifelse(pvals < 0.01,  paste0("p = ", round(pvals, 3)),
-                                     paste0("p = ", round(pvals, 2))))
+gene_order <- candidate_genes[order(pvals)]
 
-# Datensatz für die p-Wert-Beschriftungen im Plot
-label_df <- data.frame(
-  gen   = candidate_genes,
-  label = pval_labels,
-  x     = 1.5,
-  y     = max(violin_df$expression) * 1.02
+violin_df$gen <- factor(violin_df$gen, levels = gene_order)
+
+pvals <- pvals[gene_order]
+
+pval_labels <- ifelse(
+  pvals < 0.001,
+  "p < 0.001",
+  ifelse(
+    pvals < 0.01,
+    paste0("p = ", round(pvals, 3)),
+    paste0("p = ", round(pvals, 2))
+  )
 )
 
-ggplot(violin_df, aes(x = gruppe, y = expression, fill = gruppe)) +
-  geom_violin(alpha = 0.6, trim = TRUE) +
-  geom_boxplot(width = 0.15, fill = "white", outlier.size = 1) +
+label_df <- data.frame(
+  gen = factor(gene_order, levels = gene_order),
+  label = pval_labels,
+  x = 1.5,
+  y = max(violin_df$expression) * 1.02
+)
+
+violin_plot <- ggplot(
+  violin_df,
+  aes(x = gruppe, y = expression, fill = gruppe)
+) +
+  geom_violin(
+    alpha = 0.6,
+    trim = TRUE
+  ) +
+  geom_boxplot(
+    width = 0.15,
+    fill = "white",
+    outlier.size = 1
+  ) +
   geom_text(
-    data        = label_df,
+    data = label_df,
     aes(x = x, y = y, label = label),
     inherit.aes = FALSE,
-    size = 3.5, fontface = "italic"
+    size = 5
   ) +
-  facet_wrap(~ gen, nrow = 1) +
+  facet_wrap(~gen, nrow = 1) +
   scale_fill_manual(values = c(
-    "Amplified\n(GISTIC = +2)"       = "firebrick",
-    "Non-amplified\n(GISTIC \u2264 +1)" = "steelblue"
+    "Amplified" = "firebrick",
+    "Non-amplified" = "steelblue"
   )) +
   labs(
-    title = "Expression: Amplified vs. Non-Amplified",
-    x     = NULL,
-    y     = "Expression (log2 TPM + 1)"
+    title = "Gene Overexpression by Amplification Status",
+    x = NULL,
+    y = expression(log[2](TPM + 1))
   ) +
-  theme_bw(base_size = 12) +
-  theme(legend.position = "none")
+  theme_bw(base_size = 20) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 20
+    ),
+    axis.title = element_text(
+      size = 13,
+      face = "bold"
+    ),
+    axis.text.x = element_text(
+      size = 13,
+      color = "black"
+    ),
+    axis.text.y = element_text(
+      size = 13,
+      color = "black"
+    ),
+    strip.text = element_text(
+      size = 15,
+      face = "bold"
+    ),
+    legend.position = "none",
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_blank()
+  )
+
+ggsave(
+  "candidate_gene_violins.png",
+  violin_plot,
+  width = 12,
+  height = 6,
+  dpi = 600,
+  bg = "white"
+)
 ```
 
 
