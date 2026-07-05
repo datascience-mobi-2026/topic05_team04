@@ -166,17 +166,37 @@ p_heatmap <- ggplot(heatmap_long, aes(x = patient, y = gene, fill = zscore)) +
   geom_tile() +
   scale_fill_gradient2(low = "steelblue", mid = "white", high = "firebrick",
                         midpoint = 0, name = "Row z-score") +
-  labs(x = NULL, y = NULL, title = "Top 50 DEGs: ESCC vs EAC") +
+  labs(x = NULL, y = NULL) +
   theme_minimal(base_size = 16) +
   theme(axis.text.x = element_blank(),
         axis.ticks.x = element_blank(),
-        axis.text.y = element_text(size = 15),
+        legend.text = element_text(size = 18),
+        axis.text.y = element_text(size = 22, face = "bold"),
         panel.grid = element_blank(),
-        plot.title = element_text(face = "bold", hjust = 0.5))
+        plot.title = element_text(face = "bold", hjust = 0.5, size = 24))
 
-# stack bar and heatmap with no gap between them
-p_bar / p_heatmap + plot_layout(heights = c(1, 40))
-# Summary: the two subtypes are clearly distinct from each other
+final_plot <- p_bar / p_heatmap +
+  plot_layout(heights = c(1, 40)) +
+  plot_annotation(
+    title = "Top 50 DEGs: ESCC vs EAC",
+    theme = theme(
+      plot.title = element_text(
+        hjust = 0.5,
+        face = "bold",
+        size = 24
+      )
+    )
+  )
+
+final_plot
+
+ggsave(
+  filename = "heatmap_top50_DEGs.png",
+  plot = final_plot,
+  width = 12,
+  height = 15,
+  units = "in"
+)
 ```
 
 ```{r}
