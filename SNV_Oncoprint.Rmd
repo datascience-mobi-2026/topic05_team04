@@ -1071,7 +1071,7 @@ gistic_relevant <- gistic_relevant[
 gistic_relevant
 ```
 
-Chromatin Remodeling für Amina:
+Chromatin Remodeling für Amina: CHANGED
 ```{r}
 chromatin_genes <- c(
   "KMT2D",
