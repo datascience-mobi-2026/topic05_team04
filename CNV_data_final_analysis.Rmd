@@ -195,28 +195,81 @@ bins$freq_plot <- ifelse(bins$cnv_type == "Loss", -bins$freq, bins$freq)
 # dynamic y-axis limit
 y_max <- max(abs(bins$freq_plot)) * 1.1
 
-# plot 
+```
+
+```{r}
 ggplot(bins, aes(x = bin, y = freq_plot, fill = cnv_type)) +
   geom_col(width = bin_size * 0.9) +
   geom_hline(yintercept = 0, color = "black", linewidth = 0.4) +
-  # vertical dashed lines at chromosome boundaries
-  geom_vline(xintercept = chr_lengths$offset, color = "grey60", linewidth = 0.3, linetype = "dashed") +
-  scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue"), name = "CNV Type") +
-  # x-axis: chromosome names at midpoints
-  scale_x_continuous(breaks = chr_lengths$mid,
-                     labels = chr_lengths$Chromosome,
-                     expand = c(0, 0)) +
-  # y-axis: show absolute % values (no negative signs)
-  scale_y_continuous(labels = function(x) paste0(abs(round(x * 100)), "%"),
-                     limits = c(-y_max, y_max)) +
-  theme_minimal(base_size = 11) +
-  theme(panel.grid.major.x = element_blank(),
-        panel.grid.minor   = element_blank(),
-        axis.text.x        = element_text(size = 9)) +
-  labs(title    = "Genome-wide CNV Frequency Plot – Tumor samples",
-       subtitle = paste0("n = ", n_tumors, " tumors | Gains (red) / Losses (blue)"),
-       x = "Chromosome",
-       y = "Frequency")
+  geom_vline(
+    xintercept = chr_lengths$offset,
+    color = "grey60",
+    linewidth = 0.3,
+    linetype = "dashed"
+  ) +
+  scale_fill_manual(
+    values = c("Gain" = "firebrick3", "Loss" = "steelblue4"),
+    name = "CNV Type"
+  ) +
+  scale_x_continuous(
+    breaks = chr_lengths$mid,
+    labels = chr_lengths$Chromosome,
+    expand = c(0, 0)
+  ) +
+  scale_y_continuous(
+    labels = function(x) paste0(abs(round(x * 100)), "%"),
+    limits = c(-y_max, y_max)
+  ) +
+  labs(
+    title = "Genome-wide CNV Frequency Plot – Tumor samples",
+    subtitle = paste0("n = ", n_tumors, " tumors | Gains (red) / Losses (blue)"),
+    x = "Chromosome",
+    y = "Frequency"
+  ) +
+  theme_minimal(base_size = 20) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 30
+    ),
+    plot.subtitle = element_text(
+      hjust = 0.5,
+      size = 18,
+      color = "grey20"
+    ),
+    axis.title = element_text(
+      size = 22,
+      face = "bold"
+    ),
+    axis.text.x = element_text(
+      size = 18,
+      color = "black"
+    ),
+    axis.text.y = element_text(
+      size = 18,
+      color = "black"
+    ),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_blank(),
+    legend.position = "top",
+    legend.direction = "horizontal",
+    legend.title = element_text(
+      size = 18,
+      face = "bold"
+    ),
+    legend.text = element_text(
+      size = 16
+    ),
+    legend.box = "horizontal"
+  )
+ggsave(
+  "frequency_plot.png",
+  width = 20,
+  height = 6,
+  dpi = 600,
+  bg = "white"
+)
 ```
 
 ------------------------------------------
