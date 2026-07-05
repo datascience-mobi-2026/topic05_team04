@@ -4,9 +4,8 @@ output: html_document
 date: "2026-05-17"
 ---
 
-Read MAF data file and save it under maf_data. Representation of the first few rows/columns of the dataframe as a brief ovearview.
+Read MAF data file and save it under maf_data. Representation of the first few rows/columns of the dataframe as a brief overview. 
 ```{r}
-top20_mutationfrequency <- c("TP53", "NFE2L2", "PIK3CA", "ARID1A", "NOTCH1", "CDKN2A", "SMAD4", "KMT2D", "ERBB2", "SMARCA4", "NOTCH3", "FAT3", "FAT4", "EP300", "CDH11", "KMT2C", "ERBB4", "ASXL3", "PRKDC", "SPTA1")
 library(maftools)
 maf_data <- readRDS("maf_data.rds")
 library(DT)
@@ -16,35 +15,82 @@ head(maf_data)
 esca_maf <- read.maf(maf = maf_data)
 scna_data <- gistic_allbygene
 
-somaticInteractions(maf=esca_maf, top=20)
+somaticInteractions(maf=esca_maf, genes=top20_mutationfrequency) 
+maftools::oncoplot(maf=esca_maf, genes = top20_mutationfrequency) 
 
-#turning gistic_threshholdedbygene into a long format
+```
+
+
+```{r}
+library(TCGAbiolinks)
+library(DT)
+library(tidyr) 
+library(dplyr)
+library(maftools)
+library(RTCGAToolbox)
+library(SummarizedExperiment)
+
+#FILTERN NACH DEN GENEN DIE AUCH BEI MAF DATEN VERWENDET WURDEN
 gistic_matrix <- gistic_thresholdedbygene
+gistic_filtered <- gistic_matrix[gistic_matrix$`Gene.Symbol` %in% top20_mutationfrequency, ]
+
+#IF THERE ARE SOME GENES MISSING IN THE GISTIC DATA WHICH ARE IN THE MAF DATA 'GENES NOT FOUND' IS PRINTED
+missing_genes <- setdiff(top20_mutationfrequency, gistic_matrix$`Gene.Symbol`)
+print(paste("Genes not found:", paste(missing_genes, collapse = ", ")))
+
+#GISTIC MATRIX IS TRANSFORMED INTO A LONG FORMAT
+gistic_long <- gistic_matrix %>% 
+  select(-`Locus.ID`, -`Cytoband`) %>% 
+  pivot_longer(cols = -c(`Gene.Symbol`), 
+               names_to = "Sample_Name", 
+               values_to = "Score")
+
+#CN_TABLE IS BUILT BASED ON GISTIC_LONG AND THE THRESHHOLD FOR AMP AND DEL IS 2
+cn_table <- gistic_long %>%
+  filter(Score %in% c(2, -2)) %>%     
+  mutate(CN = case_when(
+    Score == 2  ~ "Amp",
+    Score == -2 ~ "Del"
+  )) %>%
+  select(Gene = `Gene.Symbol`, Sample_Name, CN) %>%
+  mutate(Sample_Name = gsub("\\.", "-", substr(Sample_Name, 1, 12)))
+
+cn_table$Sample_Name <- substr(cn_table$Sample_Name, 1, 12) 
+
+maf_integrated <- read.maf(maf = maf_data, 
+                           cnTable = cn_table, 
+                           isTCGA = TRUE)
+
+oncoplot(maf = maf_integrated, genes = top20_mutationfrequency)
+```
+
+
+
+```{r}
+gistic_matrix <- gistic_thresholdedbygene
+gistic_matrix
 rownames(gistic_matrix) <- gistic_matrix$Gene.Symbol
 gistic_matrix <- gistic_matrix[, !colnames(gistic_matrix) %in% 
                                   c("Gene.Symbol", "Locus.ID", "Cytoband")]
 
-gistic_matrix <- as.matrix(gistic_matrix)
-gistic_matrix <- apply(gistic_matrix, 2, as.numeric)
-rownames(gistic_matrix) <- rownames(gistic_matrix)
+gistic_matrix1 <- as.matrix(gistic_matrix)
+gistic_matrix2 <- apply(gistic_matrix1, 2, as.numeric)
+rownames(gistic_matrix2) <- rownames(gistic_matrix2)
 
 gene_names <- gistic_thresholdedbygene$Gene.Symbol
-gistic_matrix <- gistic_thresholdedbygene[, !colnames(gistic_thresholdedbygene) %in% 
+gistic_matrix2 <- gistic_thresholdedbygene[, !colnames(gistic_thresholdedbygene) %in% 
                                              c("Gene.Symbol", "Locus.ID", "Cytoband")]
-gistic_matrix <- as.matrix(gistic_matrix)
-rownames(gistic_matrix) <- gene_names
+gistic_matrix3 <- as.matrix(gistic_matrix2)
+rownames(gistic_matrix3) <- gene_names
 
-cn_table <- as.data.frame(as.table(gistic_matrix))
+cn_table <- as.data.frame(as.table(gistic_matrix3))
 colnames(cn_table) <- c("Gene", "Sample_Name", "CN")
 
-#filter for Amp and Del
-cn_table$CN <- ifelse(cn_table$CN >= 1, "Amp",
-                ifelse(cn_table$CN <= -1, "Del", NA))
+cn_table$CN <- ifelse(cn_table$CN >= 2, "Amp",
+                ifelse(cn_table$CN <= -2, "Del", NA))
 
 cn_table <- cn_table[!is.na(cn_table$CN), ]
 
-#truncating the sample barcodes
-# truncate both to first 4 parts
 maf_data_short <- maf_data
 maf_data_short$Tumor_Sample_Barcode <- sapply(
   strsplit(maf_data_short$Tumor_Sample_Barcode, "-"),
@@ -63,39 +109,43 @@ cn_table_short
 
 maf_integrated <- read.maf(maf=maf_data_short, cnTable=cn_table_short, isTCGA = TRUE)
 
-#Überprüfen
 head(maf_data_short$Tumor_Sample_Barcode)
 head(cn_table_short$Sample_Name)
 
 length(intersect(unique(maf_data_short$Tumor_Sample_Barcode), 
                   unique(cn_table_short$Sample_Name)))
 
+length(unique(maf_data_short$Tumor_Sample_Barcode))
+length(unique(cn_table_short$Sample_Name))
+
 table(cn_table$CN)
 nrow(cn_table)
 
-sum(top20_mutationfrequency %in% cn_table$Gene)
-# should be 20, or close to it
+head(colnames(gistic_thresholdedbygene))
 
+head(maf_data$Tumor_Sample_Barcode)
+
+head(cn_table_short$Sample_Name)
+
+sum(top20_mutationfrequency %in% cn_table$Gene)
+
+head(cn_table_short)
 class(cn_table_short$CN)
 unique(cn_table_short$CN)
-# should be character, only "Amp" and "Del"
 
 oncoplot(maf = maf_integrated, 
-         genes = top20_mutationfrequency,
+        top = 50,
          sortByMutation = TRUE)
 ```
 
 
-Not all mutations all relevant for the Oncoplot. While some mutations are protein altering and therefore change important molecular pathways, some dont have an impact on the expression product (e.g. silent mutations). These mutations are irrelevant for us and are therefore excluded from the dataframe (stored in variable called "maf_filtered"). (Furthermore, the GDC_FILTER (genomic data commons) was analyzed to look at mutations which have a chance of not being reliable, like e.g. alignment artifacts. 7 panels of normals and 268 non exonic mutations were excluded by including only the ones the had NA (was considered as a PASS) => further analysis needed)
+Not all mutations all relevant for the Oncoplot. While some mutations are protein altering and therefore change important molecular pathways, some dont have an impact on the expression product (e.g. silent mutations). These mutations are irrelevant for us and are therefore excluded from the dataframe (stored in variable called "maf_filtered").
 ```{r}
 relevant_mutations <- c("Missense_Mutation", "Nonsense_Mutation", "Frame_Shift_Del", "Frame_Shift_Ins", "Splice_Site", "In_Frame_Del", "In_Frame_Ins", "Nonstop_Mutation", "Translation_Start_Site")
 
 all_patients <- unique(maf_data$Tumor_Sample_Barcode)
 
 maf_filtered <- maf_data[maf_data$Variant_Classification %in% relevant_mutations, ]
-
-maf_filtered <- maf_data[maf_data$Variant_Classification %in% relevant_mutations & 
-                          is.na(maf_data$GDC_FILTER), ]
 
 nrow(maf_filtered)
 
@@ -122,12 +172,16 @@ maf_filtered <- maf_filtered[!duplicated(maf_filtered[, c("Tumor_Sample_Barcode"
 maf_filtered
 ```
 
-In an Oncoprint we try to depict mostly/only relevant genes for the cancer, so the recurrently mutated ones. Therefore some of the rows have to be excluded because the Oncoplot would be unmanageable. Which have the highest mutation frequency??? As expected, TP53 has the highest mutation frequency followed by TTN and MUC16. These two are actually not driver genes in ESCA! Due to the fact that they are very long genes, the probability of mutation is higher! Other FLAG (Frequently Likely-mutated Altered Genes) genes were excluded and relevant ones were stored in top20_mutationfrequency.
+In an Oncoprint we try to depict mostly/only relevant genes for the cancer, so the recurrently mutated ones. Therefore some of the rows have to be excluded because the Oncoplot would be unmanageable. Which have the highest mutation frequency??? As expected, TP53 has the highest mutation frequency followed by TTN and MUC16. These two are actually not driver genes in ESCA! Due to the fact that they are very long genes, the probability of mutation is higher! Other FLAG (Frequently Likely-mutated Altered Genes) genes were excluded and relevant ones were stored in top20_mutationfrequency. maf_filtered was filtered for the genes that were included in the selected top 20 genes.
 ```{r}
 mutation_frequency <- sort(table(maf_filtered$Hugo_Symbol), decreasing = TRUE)
+
 mutation_frequency[1:100]
+
 top20_mutationfrequency <- c("TP53", "NFE2L2", "PIK3CA", "ARID1A", "NOTCH1", "CDKN2A", "SMAD4", "KMT2D", "ERBB2", "SMARCA4", "NOTCH3", "FAT3", "FAT4", "EP300", "CDH11", "KMT2C", "ERBB4", "ASXL3", "PRKDC", "SPTA1")
+
 maf_filtered_top20genes <- maf_filtered[maf_filtered$Hugo_Symbol %in% top20_mutationfrequency, ]
+
 maf_filtered_top20genes
 ```
 
@@ -135,6 +189,7 @@ The oncoprint depicts one row per gene, one column per patient. At the moment, t
 
 ```{r}
 oncoprint_genes <- unique(maf_filtered_top20genes$Hugo_Symbol)
+
 oncoprint_patients <- all_patients
 
 oncoprint_matrix <- matrix("None", nrow = length(top20_mutationfrequency), ncol = length(all_patients), dimnames = list(top20_mutationfrequency, all_patients))
@@ -151,11 +206,12 @@ oncoprint_matrix
 
 An important feature of an oncoprint is the ordering of genes and patients to highlight recurrent alteration patterns. Genes were sorted by mutation frequency (MF), defined as the number of patients harboring at least one alteration in a given gene (mf_oncoprint). The genes were then arranged in decreasing order of mutation frequency (mf_oncoprint_sorted), with TP53 being the most frequently altered gene (156 alterations among the 185 patients).
 
-Patients were not sorted by their overall tumor mutation burden (TMB). Instead, a binary alteration matrix was generated (oncoprint_binary), in which each gene was coded as altered or unaltered for every patient. The patient order was then determined using a hierarchical waterfall-style sorting approach (waterfall_oncoprint), which prioritizes alterations in the most frequently mutated genes and subsequently resolves ties using the mutation status of the remaining genes. This groups patients with similar mutation patterns together and creates the characteristic waterfall structure of the oncoprint.
-The final oncoprint matrix was generated by combining the mutation-frequency-based gene ordering with the waterfall-style patient ordering (oncoprint_matrix[names(mf_oncoprint_sorted), waterfall_oncoprint]).
+Patients were not exactly sorted by their overall tumor mutation burden (TMB). Instead, a binary alteration matrix was generated (oncoprint_binary), in which each gene was coded as altered or unaltered for every patient. The patient order was then determined using a hierarchical waterfall-style sorting approach (waterfall_oncoprint), which prioritizes alterations in the most frequently mutated genes and subsequently resolves ties using the mutation status of the remaining genes. This groups patients with similar mutation patterns together and creates the characteristic waterfall structure of the oncoprint.
+The final oncoprint matrix was generated by combining the mutation-frequency-based gene ordering with the waterfall-style patient ordering (oncoprint_matrix[names(mf_oncoprint_sorted), waterfall_oncoprint]). 
 ```{r}
 mf_oncoprint <- rowSums(oncoprint_matrix != "None")
 mf_oncoprint_sorted <- sort(mf_oncoprint, decreasing=TRUE)
+mf_oncoprint_sorted
 
 oncoprint_matrix <- oncoprint_matrix[names(mf_oncoprint_sorted), ]
 
@@ -171,9 +227,11 @@ oncoprint_matrix <- oncoprint_matrix[, waterfall_patient_order]
 dim(oncoprint_matrix)
 
 tmb_oncoprint <- colSums(oncoprint_matrix != "None")
+tmb_oncoprint
 
 tmb_df <- data.frame(Patient = factor(colnames(oncoprint_matrix), levels = colnames(oncoprint_matrix)), 
                       TMB = as.numeric(tmb_oncoprint[colnames(oncoprint_matrix)]))
+tmb_df
 ```
 
 For the fun part (the plotting) the very common package ggplot2 was used. Due to the fact that the oncoprint_matrix is a wide matrix it isn't compatible with ggplot2. Therefore, the oncoprint_matrix was transformed into a dataframe where each row is one observation (so columns are Gene, Patient, Mutation_Type). Gene and Patient columns were sorted according to the order that what established in the chunk above. Every relevant mutation was assigned to a color and frequency labels were established. Two additional plots were made, one for the tumor mutational burden and one for the mutation frequency which were added to the oncoplot in the end. 
@@ -264,7 +322,7 @@ tmb_plot / (oncoprint_plot | sample_bar) + plot_layout(heights = c(1, 4), widths
 
 ```
 
-After finishing the oncoplot, another interesting question is whether some genes mutate together or not. For this, multiple Fisher Exact Tests will be done. Due to the fact that we chose the Top 20 most mutated genes for the oncoplot there are 190 possible pairs that we can test. At this number the probability for false positives is relatively high (190 * 0,05 = 9,5). To solve this problem, Benjamini-Hochberg comes to play. The genes from the first "pair partner" are stored in gene1_vec while the ones from the second are stored in gene2_vec. The mutated_i and mutated_j contain TRUE/FALSE values per patient. There are 4 different cases that result from this: Gene i and j are both mutated in a patient (counts are summed up in "both"), gene i and j are both NOT mutated in a patient (counts are summed up in "neither") and the two cases where one gene is mutated while the other isn't (counts are summed up in "only_i" and "only_j"). The counts are used to form a contigency table which is the basis for Fisher Exact Test. In fisher_summary the results os all 190 gene pairings are summarized, including the p-value and the odds ratio. The column p_adjusted is added by using the Benjamin-Hochberg correction. As usual, a pairing was considered significant when the adjusted p-value was <0.05. If besides being significant the result had an OR of < 1 its interpreted as mutually exclusive while > 1 is interpreted as co-ocurring. Co-Occuring means the genes are more often mutated together in the same patients but they are probably important in different pathways. Mutually exclusive means that the genes are rarely mutated in the same patient. When one is mutated the other isn't which indicates that they are both probably part of the same pathway.
+After finishing the oncoplot, another interesting question is whether some genes mutate together or not. For this, multiple Fisher Exact Tests will be done. Due to the fact that we chose the top 20 most mutated genes for the oncoplot there are 190 possible pairs that we can test. At this number the probability for false positives is relatively high (190 * 0,05 = 9,5). To solve this problem, Benjamini-Hochberg comes to play. The genes from the first "pair partner" are stored in gene1_vec while the ones from the second are stored in gene2_vec. The mutated_i and mutated_j contain TRUE/FALSE values per patient. There are 4 different cases that result from this: Gene i and j are both mutated in a patient (counts are summed up in "both"), gene i and j are both NOT mutated in a patient (counts are summed up in "neither") and the two cases where one gene is mutated while the other isn't (counts are summed up in "only_i" and "only_j"). The counts are used to form a contigency table which is the basis for Fisher Exact Test. In fisher_summary the results of all 190 gene pairings are summarized, including the p-value and the odds ratio. The column p_adjusted is added by using the Benjamini-Hochberg correction. As usual, a pairing was considered significant when the adjusted p-value was < 0.05. If besides being significant the result had an OR of < 1 its interpreted as mutually exclusive while > 1 is interpreted as co-ocurring. Co-Occuring means the genes are more often mutated together in the same patients but they are probably important in different pathways. Mutually exclusive means that the genes are rarely mutated in the same patient. When one is mutated the other isn't which indicates that they are both probably part of the same pathway.
 
 ```{r}
 genes <- rownames(oncoprint_matrix)
@@ -361,7 +419,8 @@ pheatmap(
   color = colorRampPalette(
     c("steelblue","white","firebrick")
   )(100),
-  main = "Raw p < 0.05 Fisher associations"
+  main = "Raw p < 0.05 Fisher associations", cluster_rows = FALSE,
+  cluster_cols = FALSE
 )
 
 #new stuff: a new column is added to fisher_summary called score which represents if the log2 of the OR multiplied by the -log10 of the pvalue is negative (-1), positive (+1) or zero.
@@ -395,7 +454,8 @@ pheatmap(
   color = colorRampPalette(
     c("steelblue","white","firebrick")
   )(100),
-  main = "Signed Fisher significance"
+  main = "Signed Fisher significance", cluster_rows = FALSE,
+  cluster_cols = FALSE
 )
 
 top_hits <- fisher_summary[
@@ -406,51 +466,79 @@ important_genes_top <- unique(c(
   top_hits$gene1,
   top_hits$gene2
 ))
+
 labels <- matrix(
   "",
   nrow = nrow(score_matrix),
   ncol = ncol(score_matrix),
-  dimnames = list(rownames(score_matrix), colnames(score_matrix))
+  dimnames = dimnames(score_matrix)
 )
 
 for(k in 1:nrow(significant_fisher_results_raw)) {
 
   g1 <- significant_fisher_results_raw$gene1[k]
   g2 <- significant_fisher_results_raw$gene2[k]
+  p  <- significant_fisher_results_raw$p_value[k]
 
-  labels[g1,g2] <- "*"
-  labels[g2,g1] <- "*"
+  if(p < 0.001){
+    star <- "***"
+  } else if(p < 0.01){
+    star <- "**"
+  } else if(p < 0.05){
+    star <- "*"
+  } else{
+    star <- ""
+  }
+
+  labels[g1, g2] <- star
+  labels[g2, g1] <- star
 }
 
-pheatmap(
-  score_matrix,
-  display_numbers = labels,
+score_matrix_half <- score_matrix
+score_matrix_half[upper.tri(score_matrix_half)] <- NA
+diag(score_matrix_half) <- NA
+
+labels_half <- labels
+labels_half[upper.tri(labels_half)] <- ""
+diag(labels_half) <- ""
+  
+  pheatmap(
+  score_matrix_half,
+
+  display_numbers = labels_half,
+  fontsize_number = 14,
+
+  cluster_rows = FALSE,
+  cluster_cols = FALSE,
+
+  border_color = NA,
+
+  na_col = "white",
+
+  legend_breaks = c(
+      min(score_matrix_half, na.rm=TRUE),
+      -1,
+      0,
+      1,
+      max(score_matrix_half, na.rm=TRUE)
+  ),
+
+  legend_labels = c(
+      "Strong\nMutual\nExclusivity",
+      "-1",
+      "None",
+      "1",
+      "Strong\nCo-\noccurrence"
+  ),
+
   color = colorRampPalette(
-    c("steelblue","white","firebrick")
-  )(100)
+      c("steelblue","white","firebrick")
+  )(100),
+
+  main =
+"Mutually exclusive and Co-occurring genes
+* p<0.05   ** p<0.01   *** p<0.001"
 )
-```
-
-
-
-```{r}
-#ÜBERPRÜFENNNNN code von claude
-# create odds ratio matrix
-
-or_matrix <- matrix(1, nrow = 20, ncol = 20,
-                    dimnames = list(genes, genes))
-
-for(k in 1:nrow(significant_fisher_results)) {
-  g1 <- significant_fisher_results$gene1[k]
-  g2 <- significant_fisher_results$gene2[k]
-  or_matrix[g1, g2] <- significant_fisher_results$odds_ratio[k]
-  or_matrix[g2, g1] <- significant_fisher_results$odds_ratio[k]
-}
-
-# plot as heatmap
-image(log2(or_matrix),
-      col = colorRampPalette(c("blue", "white", "red"))(100),
-      main = "Gene pair odds ratios (log2)\nBlue=mutually exclusive, Red=co-occurring")
 ```
 
 
@@ -518,31 +606,16 @@ text(x = barplot(pathway_results$percentage,
 Subproject 2: Integration of sCNAs in already implemented MAF data Oncoplot! First, the already downloaded GISTIC data were stored under a different variable to ensure a cleaner workflow (scna_data). Fortunately, GISTIC already maps the sequences in which CNAs were identified to specific genes. Therefore, the sCNA data was filtered for the top 20 genes that were already chosen in the MAF data (scna_filtered). The gene names were set as the rownames and only the patient columns were kept. For the log2 ratio which defines if a sCNA is considered as an amplification (>0) or a deletion (<0) two thresholds were established to have clear guidelines. Analog to the MAF data (oncoplot_matrix), scna_matrix was built on the basis of the filtered sCNA data. In the next step the common patients between the two matrices were found and both matrices were filtered for the patients both have in common (oncoprint_matrix_aligned and scna_matrix_aligned). As for the MAF data the sCNA matrix had to be transformed into a "long" format to be compatible with ggplot2. Due to the fact that the oncoprint_matrix was filtered for the common patients it was also transformed (snv_long) and is different from oncoprint_long. The two data frames were merged and plotted by using ggplot2. 
 
 ```{r}
-scna_data <- gistic_allbygene
-
-head(scna_data[, 1:6])
-colnames(scna_data)[1:6]
-
-colnames(scna_data)[4:ncol(scna_data)] <- gsub("\\.", "-", 
-                                                 colnames(scna_data)[4:ncol(scna_data)])
-
-colnames(scna_data)[1:4]
-
-colnames(scna_data)[4:6]
-
-scna_filtered <- scna_data[scna_data$Gene.Symbol %in% top20_mutationfrequency, ]
-
-# set gene names as rownames
+# replace your scna_filtered building with this:
+scna_filtered <- gistic_thresholdedbygene[
+  gistic_thresholdedbygene$Gene.Symbol %in% top20_mutationfrequency, ]
 rownames(scna_filtered) <- scna_filtered$Gene.Symbol
+scna_filtered <- scna_filtered[, !colnames(scna_filtered) %in% 
+                                  c("Gene.Symbol", "Locus.ID", "Cytoband")]
 
-# keep only patient columns — remove Gene.Symbol, Locus.ID, Cytoband
-scna_filtered <- scna_filtered[, !colnames(scna_filtered) %in% c("Gene.Symbol", "Locus.ID", "Cytoband")]
-
+# convert dots to dashes
+colnames(scna_filtered) <- gsub("\\.", "-", colnames(scna_filtered))
 dim(scna_filtered)
-
-# thresholds for calling amplification/deletion
-amp_threshold <- 0.3    # log2 ratio > 0.3 = amplification
-del_threshold <- -0.3   # log2 ratio < -0.3 = deletion
 
 scna_matrix <- matrix("Normal",
                        nrow = nrow(scna_filtered),
@@ -550,18 +623,15 @@ scna_matrix <- matrix("Normal",
                        dimnames = list(rownames(scna_filtered),
                                        colnames(scna_filtered)))
 
-scna_matrix[scna_filtered > amp_threshold]  <- "Amplification"
-scna_matrix[scna_filtered < del_threshold]  <- "Deletion"
+scna_matrix[as.matrix(scna_filtered) == 2]  <- "Amplification"
+scna_matrix[as.matrix(scna_filtered) == -2]  <- "Deletion"
 
+table(scna_matrix)
 
 # truncate both to first 4 parts
-oncoprint_matrix_short <- oncoprint_matrix
-colnames(oncoprint_matrix_short) <- sapply(strsplit(colnames(oncoprint_matrix), "-"),
-                                            function(x) paste(x[1:4], collapse = "-"))
-
-colnames(scna_matrix) <- sapply(strsplit(colnames(scna_matrix), "-"),
-                                 function(x) paste(x[1:4], collapse = "-"))
-
+oncoprint_matrix_short <- oncoprint_matrix 
+colnames(oncoprint_matrix_short) <- substr(colnames(oncoprint_matrix), 1, 12) 
+colnames(scna_matrix) <- substr(colnames(scna_matrix), 1, 12)
 
 # find common patients
 common_patients <- intersect(colnames(oncoprint_matrix_short), 
@@ -577,11 +647,15 @@ dim(oncoprint_matrix_aligned)
 dim(scna_matrix_aligned)
 
 
-# step 1: gene frequency on the aligned matrix
-mf_combined <- rowSums(oncoprint_matrix_aligned != "None")
+# step 1: combined alteration frequency (SNV OR CNA) per gene
+mf_combined <- sapply(rownames(oncoprint_matrix_aligned), function(g) {
+  snv_altered <- oncoprint_matrix_aligned[g, ] != "None"
+  cna_altered <- scna_matrix_aligned[g, ] != "Normal"
+  sum(snv_altered | cna_altered)  # patient counts once even if they have both
+})
 mf_combined_sorted <- sort(mf_combined, decreasing = TRUE)
 
-# step 2: reorder rows by frequency first
+# step 2: reorder rows by COMBINED frequency
 oncoprint_matrix_aligned <- oncoprint_matrix_aligned[names(mf_combined_sorted), ]
 scna_matrix_aligned <- scna_matrix_aligned[names(mf_combined_sorted), ]
 
@@ -610,7 +684,9 @@ combined_long <- merge(snv_long, scna_long, by = c("Gene", "Patient"))
 combined_long$Gene <- factor(combined_long$Gene, levels = rev(rownames(oncoprint_matrix_aligned)))
 combined_long$Patient <- factor(combined_long$Patient, levels = colnames(oncoprint_matrix_aligned))
 
+```
 
+```{r}
 ggplot(combined_long, aes(x = Patient, y = Gene)) +
   
   # layer 1 — CNA background
@@ -645,7 +721,8 @@ ggplot(combined_long, aes(x = Patient, y = Gene)) +
   labs(title = "TCGA-ESCA Oncoprint — SNV + sCNA",
        x = paste0("Patients (n=", length(common_patients), ")"),
        y = "Gene",
-       fill = "Alteration Type")
+       fill = "Alteration Type") +
+  scale_y_discrete(sec.axis = dup_axis(name = NULL, labels = freq_labels_combined))
 
 # ============================================
 # ADD THIS PART AT THE END
@@ -666,13 +743,45 @@ tmb_combined_df$Patient <- factor(tmb_combined_df$Patient,
 tmb_combined_plot <- ggplot(tmb_combined_df, aes(x = Patient, y = Count, fill = Type)) +
   geom_bar(stat = "identity", width = 0.8) +
   scale_fill_manual(values = c("SNV" = "#2E8B57", "CNA" = "#8B4DA8")) +
-  theme_classic() +
-  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), 
-        axis.title.x = element_blank(), legend.position = "none") +
+  theme_classic(base_size = 16) +
+theme(
+    axis.title = element_text(size = 18, face = "bold"),
+    axis.text = element_text(size = 14),
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    axis.title.x = element_blank(),
+    legend.position = "none",
+
+    plot.margin = margin(
+        t = 5,
+        r = 5,
+        b = 0,
+        l = 5
+    )
+) +
   labs(y = "Alterations")
 
 # Frequency plot — right
-mf_combined_final <- rowSums(oncoprint_matrix_aligned != "None")
+mf_combined_final <- sapply(
+    rownames(oncoprint_matrix_aligned),
+    function(g){
+
+        snv <- oncoprint_matrix_aligned[g,]!="None"
+        cna <- scna_matrix_aligned[g,]!="Normal"
+
+        sum(snv | cna)
+    }
+)
+
+freq_labels_combined <-
+    paste0(
+        round(
+            rev(mf_combined_final) /
+            ncol(oncoprint_matrix_aligned) * 100,
+            1
+        ),
+        "%"
+    )
 
 sample_combined_df <- data.frame(
   Gene  = factor(rownames(oncoprint_matrix_aligned), 
@@ -680,21 +789,52 @@ sample_combined_df <- data.frame(
   Count = as.numeric(mf_combined_final)
 )
 
-sample_combined_bar <- ggplot(sample_combined_df, aes(x = Count, y = Gene)) +
-  geom_bar(stat = "identity", fill = "#2E8B57") +
-  theme_classic() +
-  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(), 
-        axis.title.y = element_blank()) +
+sample_combined_bar <- ggplot(sample_combined_df,
+                              aes(x = Count, y = Gene)) +
+  geom_col(
+    width = 0.55,
+    fill = "#2E8B57"
+) +
+  scale_x_continuous(
+      expand = expansion(mult = c(0,0.02))
+  ) +
+  theme_classic(base_size = 16) +
+theme(
+    axis.title = element_text(size = 18, face = "bold"),
+    axis.text.x = element_text(size = 14),
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank()
+) +
+  theme(
+      axis.text.y = element_blank(),
+      axis.ticks.y = element_blank(),
+      axis.title.y = element_blank()
+  ) +
   labs(x = "No. of samples")
+
+
+altered_samples <- sum(
+    colSums(
+        (oncoprint_matrix_aligned != "None") |
+        (scna_matrix_aligned != "Normal")
+    ) > 0
+)
+
+altered_percent <- round(
+    altered_samples /
+    ncol(oncoprint_matrix_aligned) * 100,
+    1
+)
+
 
 # Main oncoprint — SAVE as object this time (don't just print it)
 combined_oncoprint_plot <- ggplot(combined_long, aes(x = Patient, y = Gene)) +
   geom_tile(aes(fill = CNA_Type), color = "white", linewidth = 0.3) +
-  geom_tile(aes(fill = Mutation_Type), height = 0.5, width = 0.8,
+  geom_tile(aes(fill = Mutation_Type), height = 0.45, width = 0.8,
             data = combined_long[combined_long$Mutation_Type != "None", ]) +
   scale_fill_manual(values = c(
-    "Amplification"      = "#FF9999",
-    "Deletion"           = "#9999FF",
+    "Amplification"      = "firebrick",
+    "Deletion"           = "steelblue",
     "Normal"             = "#D3D3D3",
     "Missense_Mutation"  = "#E24B4A",
     "Nonsense_Mutation"  = "#8B4DA8",
@@ -704,26 +844,119 @@ combined_oncoprint_plot <- ggplot(combined_long, aes(x = Patient, y = Gene)) +
     "In_Frame_Del"       = "#2E8B57",
     "In_Frame_Ins"       = "#90EE90",
     "None"               = "#D3D3D3"
-  )) +
-  theme_minimal() +
-  theme(axis.text.x = element_blank(),
-        axis.ticks.x = element_blank(),
-        panel.grid = element_blank(),
-        legend.position = "bottom") +
-  labs(title = "TCGA-ESCA Oncoprint — SNV + sCNA",
-       x = paste0("Patients (n=", length(common_patients), ")"),
-       y = "Gene",
-       fill = "Alteration Type")
+  )) + guides(
+    fill = guide_legend(
+        nrow = 2,
+        byrow = TRUE,
+        title.position = "top",
+        keywidth = unit(0.8, "cm"),
+        keyheight = unit(0.8, "cm")
+    )
+) +
+  theme_minimal(base_size = 18) +
+theme(
+    axis.text.x = element_blank(),
+    axis.text.y = element_text(size = 16, face = "bold"),
+    axis.text.y.right = element_text(size = 14),
 
-# combine all three plots together
-tmb_combined_plot / (combined_oncoprint_plot | sample_combined_bar) + 
-  plot_layout(heights = c(1, 4), widths = c(4, 1), guides = "collect") & 
-  theme(legend.position = "bottom")
+    axis.title = element_text(size = 18, face = "bold"),
+
+    plot.title = element_text(
+        size = 16,
+        face = "plain",
+        hjust = 0,
+        margin = margin(b = 2)
+    ),
+
+    plot.subtitle = element_text(
+        size = 16,
+        face = "bold",
+        hjust = 0,
+        margin = margin(b = 4)
+    ),
+
+    legend.position = "bottom",
+
+    legend.title = element_text(size = 18, face = "bold"),
+
+    legend.text = element_text(size = 15),
+
+    legend.key.size = unit(0.7, "cm"),
+
+    legend.spacing.x = unit(0.3, "cm"),
+
+    legend.box = "vertical",
+
+    panel.grid = element_blank(),
+
+    axis.ticks.x = element_blank(),
+
+    plot.margin = margin(
+        t = -5,
+        r = 5,
+        b = 5,
+        l = 5
+    )
+)+
+  labs(
+    title = paste0(
+        "Altered in ",
+        altered_samples,
+        " (",
+        altered_percent,
+        "%) of ",
+        ncol(oncoprint_matrix_aligned),
+        " samples"
+    ),
+    subtitle = "TCGA-ESCA Oncoprint — SNV + sCNA",
+    x = paste0("Patients (n=", length(common_patients), ")"),
+    y = "Gene",
+    fill = "Alteration Type"
+) +
+scale_y_discrete(
+    sec.axis = dup_axis(
+        name = NULL,
+        labels = freq_labels_combined
+    )
+)
+
+#combine all three plots together
+top_row <-
+  tmb_combined_plot +
+  patchwork::plot_spacer() +
+  plot_layout(widths = c(4, 1))
+
+bottom_row <-
+  combined_oncoprint_plot +
+  sample_combined_bar +
+  plot_layout(widths = c(4, 1))
+
+combined_oncoprint_plot_2 <- top_row /
+bottom_row +
+plot_layout(
+    heights = c(0.6, 4),
+    guides = "collect"
+) &
+theme(
+    legend.position = "bottom",
+    plot.margin = margin(15, 25, 25, 25)
+)
+```
+
+```{r}
+ggsave(
+  "SNV_sCNA_oncoplot_V2.png",
+  combined_oncoprint_plot_2,
+  width = 20,
+  height = 10,
+  dpi = 600 ,
+  bg = "white"
+)
 ```
 
 Things for Amina:
 Calculating a "Burden Score" per patient per relevant pathway. How many genes in each pathway have a SNV or a sCNA??? Per patient there is a vector with 5 scores (1 for each pathway)
-From Subproject 1:Mutation-Matrix for the relevant genes per patient. Results from Fisher Exact Test. Which patients are ESCC and which EAC? 
+From Subproject 1: Mutation-Matrix for the relevant genes per patient. Results from Fisher Exact Test. Which patients are ESCC and which EAC?
 
 From Subproject 2:GISTIC Thresholded Scores for all relevant genes. Which genes are hit predominantely by SNVs and which by sCNAs? 
 ```{r}
@@ -743,10 +976,7 @@ NOTCH = c("NOTCH1","NOTCH3"))
 snv_binary <- oncoprint_matrix != "None"
 snv_binary
 
-colnames(snv_binary) <- sapply(
-  strsplit(colnames(snv_binary), "-"),
-  function(x) paste(x[1:4], collapse = "-")
-)
+colnames(snv_binary) <- substr(colnames(snv_binary), 1, 12)
 
 cna_binary <- scna_matrix_aligned != "Normal"
 cna_binary
@@ -841,53 +1071,115 @@ gistic_relevant <- gistic_relevant[
 gistic_relevant
 ```
 
-Chromatin Remodeling für Amina:
+Chromatin Remodeling für Amina: CHANGED
 ```{r}
-chromatin_genes <- c("KMT2D", "ARID1A", "SMARCA4", "ASXL3", "EP300")
+chromatin_genes <- c(
+  "KMT2D",
+  "ARID1A",
+  "SMARCA4",
+  "ASXL3",
+  "EP300"
+)
+
+chromatin_mutations <- oncoprint_matrix[
+  rownames(oncoprint_matrix) %in% chromatin_genes,
+]
 
 chromatin_binary <- (
-  oncoprint_matrix[rownames(oncoprint_matrix) %in% chromatin_genes, ] != "None"
+  oncoprint_matrix[
+    rownames(oncoprint_matrix) %in% chromatin_genes,
+  ] != "None"
+)
+
+head(colnames(chromatin_binary), 5)
+
+colnames(chromatin_binary) <- sapply(
+  strsplit(colnames(chromatin_binary), "-"),
+  function(x) paste(x[1:4], collapse = "-")
+)
+
+dim(chromatin_binary)
+rownames(chromatin_binary)
+
+chromatin_fisher <- fisher_summary[
+  fisher_summary$gene1 %in% chromatin_genes &
+  fisher_summary$gene2 %in% chromatin_genes,
+]
+
+chromatin_gistic <- gistic_thresholdedbygene[
+  gistic_thresholdedbygene$Gene.Symbol %in%
+  chromatin_genes,
+]
+
+rownames(chromatin_gistic) <- chromatin_gistic$Gene.Symbol
+
+chromatin_gistic_matrix <- chromatin_gistic[
+  ,
+  !colnames(chromatin_gistic) %in%
+    c("Gene.Symbol","Locus.ID","Cytoband")
+]
+
+chromatin_gistic_matrix <- as.data.frame(
+  lapply(chromatin_gistic_matrix, function(x) as.numeric(as.character(x)))
+)
+rownames(chromatin_gistic_matrix) <- rownames(chromatin_gistic)
+
+chromatin_gistic_matrix <- as.matrix(chromatin_gistic_matrix)
+
+snv_freq_chromatin <- rowSums(chromatin_binary)
+
+chromatin_gistic_binary <- abs(chromatin_gistic_matrix) > 0
+
+cna_freq_chromatin <- rowSums(chromatin_gistic_binary)
+
+colnames(chromatin_gistic_binary) <- gsub("\\.", "-", colnames(chromatin_gistic_binary))
+colnames(chromatin_gistic_binary) <- sapply(
+  strsplit(colnames(chromatin_gistic_binary), "-"),
+  function(x) paste(x[1:4], collapse = "-")
+)
+
+dim(chromatin_gistic_binary)
+rownames(chromatin_gistic_binary)
+head(colnames(chromatin_gistic_binary))
+head(colnames(chromatin_binary))
+
+common_genes_chrom <- intersect(
+  rownames(chromatin_binary),
+  rownames(chromatin_gistic_binary)
+)
+
+common_patients_chrom <- intersect(
+  colnames(chromatin_binary),
+  colnames(chromatin_gistic_binary)
+)
+
+chromatin_binary        <- chromatin_binary[common_genes_chrom, common_patients_chrom]
+chromatin_gistic_binary <- chromatin_gistic_binary[common_genes_chrom, common_patients_chrom]
+
+all(rownames(chromatin_binary) == rownames(chromatin_gistic_binary))
+all(colnames(chromatin_binary) == colnames(chromatin_gistic_binary))
+
+chromatin_combined <- chromatin_binary | chromatin_gistic_binary
+
+combined_burden <- colSums(
+  chromatin_combined
 )
 
 chromatin_burden <- colSums(chromatin_binary)
 
 chromatin_group <- ifelse(
-  chromatin_burden == 0, "0",
-  ifelse(chromatin_burden == 1, "1", "2+")
-)
-chromatin_group <- factor(chromatin_group, levels = c("0","1","2+"))
-
-chromatin_fisher <- fisher_summary[
-  fisher_summary$gene1 %in% chromatin_genes &
-  fisher_summary$gene2 %in% chromatin_genes, ]
-
-chromatin_gistic <- gistic_thresholdedbygene[
-  gistic_thresholdedbygene$Gene.Symbol %in% chromatin_genes, ]
-rownames(chromatin_gistic) <- chromatin_gistic$Gene.Symbol
-
-chromatin_gistic_matrix <- as.matrix(
-  chromatin_gistic[ , !colnames(chromatin_gistic) %in% c("Gene.Symbol","Locus.ID","Cytoband")]
+  chromatin_burden == 0,
+  "0",
+  ifelse(
+    chromatin_burden == 1,
+    "1",
+    "2+"
+  )
 )
 
-# fix colnames to match oncoprint format
-colnames(chromatin_gistic_matrix) <- gsub("\\.", "-", colnames(chromatin_gistic_matrix))
-colnames(chromatin_gistic_matrix) <- substr(colnames(chromatin_gistic_matrix), 1, 16)
-
-# binary: any amplification or deletion
-chromatin_gistic_binary <- chromatin_gistic_matrix != "0"
-
-# SNV vs CNA frequency per gene
-snv_freq_chromatin <- rowSums(chromatin_binary)
-cna_freq_chromatin <- rowSums(chromatin_gistic_binary)
-
-# align to common patients
-common_patients <- intersect(colnames(chromatin_binary), colnames(chromatin_gistic_binary))
-chromatin_binary_aligned <- chromatin_binary[, common_patients]
-chromatin_gistic_aligned <- chromatin_gistic_binary[, common_patients]
-
-# combine SNV + CNA
-chromatin_combined <- chromatin_binary_aligned | chromatin_gistic_aligned
-combined_burden <- colSums(chromatin_combined)
+chromatin_group <- factor(
+  chromatin_group,
+  levels = c("0","1","2+")
+)
 ```
-
 
