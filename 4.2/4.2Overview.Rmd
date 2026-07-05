@@ -94,17 +94,8 @@ head(results[order(-results$log2fc), c("gene_name", "log2fc", "p_adj")], 10)
 ```
 
 ```{r}
-pdf("volcano_plot.pdf", width = 12, height = 8)
-
-plot(results$log2fc, -log10(results$p_adj),
-     col = ifelse(results$significant, "red", "grey"),
-     pch = 19, cex = 0.3,
-     xlab = "log2 fold change (ESCC vs EAC)",
-     ylab = "-log10 adjusted p-value",
-     main = "Volcano plot: ESCC vs EAC")
-
-abline(h = -log10(0.05), col = "blue", lty = 2)
-abline(v = c(-1, 1), col = "blue", lty = 2)
+# top 50 most significant DEGs (by adjusted p-value), used for the heatmap
+top_genes <- head(results[order(results$p_adj), "gene"], 50)
 
 # top 10 most significant genes on ESCC side (positive fold change)
 top_escc <- head(results[results$significant & results$log2fc > 1, ][
@@ -114,11 +105,24 @@ top_escc <- head(results[results$significant & results$log2fc > 1, ][
 top_eac <- head(results[results$significant & results$log2fc < -1, ][
   order(results[results$significant & results$log2fc < -1, ]$p_adj), ], 10)
 
-text(top_escc$log2fc, -log10(top_escc$p_adj), labels = top_escc$gene_name, cex = 0.7, pos = 2)
-text(top_eac$log2fc, -log10(top_eac$p_adj), labels = top_eac$gene_name, cex = 0.7, pos = 4)
+# combine the genes we want to label
+top_labels <- rbind(top_escc, top_eac)
 
-dev.off()
-#What to do next? I'm gonna tak the egens that are most differently expressed and then see in the sCNA file to see if they're very mutated as well, then i can maybe connect the utation with the fact that they're most differently expressed 
+ggplot(results, aes(x = log2fc, y = -log10(p_adj), color = significant)) +
+  geom_point(size = 0.8) +
+  geom_hline(yintercept = -log10(0.05), color = "blue", linetype = "dashed") +
+  geom_vline(xintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  geom_text(data = top_labels, aes(label = gene_name), size = 3,
+            hjust = ifelse(top_labels$log2fc > 0, 1.1, -0.1),
+            show.legend = FALSE) +
+  scale_color_manual(values = c("TRUE" = "red", "FALSE" = "grey"), guide = "none") +
+  labs(x = "log2 fold change (ESCC vs EAC)",
+       y = "-log10 adjusted p-value",
+       title = "Volcano plot: ESCC vs EAC") +
+  theme_bw(base_size = 14)
+
+# What to do next? I'm gonna tak the egens that are most differently expressed and then see in the sCNA file to see if they're very mutated as well, then i can maybe connect the utation with the fact that they're most differently expressed
+# I'll do it after the heatmap
 
 #I'll do it after the heatmap
 
@@ -128,49 +132,50 @@ dev.off()
 
 
 ```{r}
+library(patchwork)
+
 # heatmap of top 50 DEGs, ESCC patients first then EAC
-heatmap_matrix <- tpm_filtered[top_genes, c(escc_barcodes, eac_barcodes)]
-heatmap_matrix <- log2(heatmap_matrix + 1)
-rownames(heatmap_matrix) <- results$gene_name[match(top_genes, results$gene)]
+heatmap_long <- as.data.frame(as.table(as.matrix(heatmap_matrix)))
+colnames(heatmap_long) <- c("gene", "patient", "expression")
 
-my_cols <- colorRampPalette(c("steelblue", "white", "firebrick"))(100)
-col_colors <- c(rep("darkgreen", length(escc_barcodes)), rep("orange", length(eac_barcodes)))
+# z-score per gene (row scaling), same as scale="row" in base heatmap()
+heatmap_long$zscore <- ave(heatmap_long$expression, heatmap_long$gene,
+                            FUN = function(x) (x - mean(x)) / sd(x))
 
-pdf("heatmap_top50_DEGs.pdf", width = 14, height = 10)
+# keep patients in original order (ESCC block first, then EAC)
+patient_order <- c(escc_barcodes, eac_barcodes)
+heatmap_long$patient <- factor(heatmap_long$patient, levels = patient_order)
+heatmap_long$gene <- factor(heatmap_long$gene, levels = rev(rownames(heatmap_matrix)))
 
-heatmap(as.matrix(heatmap_matrix),
-        ColSideColors = col_colors,
-        main = "Top 50 DEGs: ESCC vs EAC",
-        scale = "row",
-        labCol = NA,
-        Colv = NA,
-        margins = c(2, 10),
-        cexRow = 0.8,
-        col = my_cols)
+# subtype label per patient, for the colored bar on top
+subtype_bar <- data.frame(
+  patient = factor(patient_order, levels = patient_order),
+  subtype = factor(ifelse(patient_order %in% escc_barcodes, "ESCC", "EAC"),
+                    levels = c("ESCC", "EAC"))
+)
 
-# reset layout so we can add legends on top
-layout(1)
-par(new = TRUE, fig = c(0, 1, 0, 1), mar = c(0, 0, 0, 0))
-plot.new()
+# top bar: just colored tiles showing subtype
+p_bar <- ggplot(subtype_bar, aes(x = patient, y = 1, fill = subtype)) +
+  geom_tile() +
+  scale_fill_manual(values = c("ESCC" = "darkgreen", "EAC" = "orange"), name = "Subtype") +
+  theme_void() +
+  theme(legend.position = "top")
 
-# subtype legend
-legend("topleft", legend = c("ESCC", "EAC"),
-       fill = c("darkgreen", "orange"),
-       title = "Subtype", cex = 1.1, bty = "n")
+# main heatmap
+p_heatmap <- ggplot(heatmap_long, aes(x = patient, y = gene, fill = zscore)) +
+  geom_tile() +
+  scale_fill_gradient2(low = "steelblue", mid = "white", high = "firebrick",
+                        midpoint = 0, name = "Row z-score") +
+  labs(x = NULL, y = NULL, title = "Top 50 DEGs: ESCC vs EAC") +
+  theme_minimal(base_size = 16) +
+  theme(axis.text.x = element_blank(),
+        axis.ticks.x = element_blank(),
+        axis.text.y = element_text(size = 15),
+        panel.grid = element_blank(),
+        plot.title = element_text(face = "bold", hjust = 0.5))
 
-# gradient bar
-for (i in 1:50) {
-  rect(0.01, 0.05 + (i - 1) * 0.004, 0.04, 0.05 + i * 0.004,
-       col = my_cols[i * 2], border = NA)
-}
-rect(0.01, 0.05, 0.04, 0.25, border = "black")
-text(0.05, 0.05, "Low", adj = 0, cex = 0.9)
-text(0.05, 0.15, "0", adj = 0, cex = 0.9)
-text(0.05, 0.25, "High", adj = 0, cex = 0.9)
-text(0.025, 0.28, "Row z-score", adj = 0.5, cex = 0.9)
-
-dev.off()
-
+# stack bar and heatmap with no gap between them
+p_bar / p_heatmap + plot_layout(heights = c(1, 40))
 # Summary: the two subtypes are clearly distinct from each other
 ```
 
