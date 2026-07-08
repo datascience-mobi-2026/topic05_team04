@@ -311,22 +311,7 @@ km_plot <- ggplot() +
       size = 13
     )
   )
-
-ggsave(
-  "kaplan_meier_scna.png",
-  km_plot,
-  width = 10,
-  height = 6,
-  dpi = 600,
-  bg = "white"
-)
 }
-km_scna("HPCAL1")
-```
-
-
-```{r}
-km_scna("HPCAL1")
 ```
 
 Define function for only Log Rank Test:
@@ -438,7 +423,6 @@ km_scna("CXCL16")
 ```
 --> CXCL2 and CXCL10 significant as well!
 
-
 ```{r}
 rowData(data_se)[rowData(data_se)$gene_name == "CXCL1",]
 ```
@@ -539,23 +523,6 @@ chr_mid <- tapply(results_genome$genome_pos, results_genome$chr, mean)
 chr_mid <- chr_mid[chr_order[chr_order %in% names(chr_mid)]]
 ```
 
-```{r}
-ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
-                            color = color_group)) +
-  geom_point(size = 0.2, alpha = 0.7) +
-  scale_color_manual(values = c("Not significant" = "grey",
-                                "Worse survival"  = "firebrick",
-                                "Better survival" = "steelblue")) +
-  scale_x_continuous(breaks = chr_mid, labels = names(chr_mid)) +
-  geom_vline(xintercept = chr_offsets[-1], linetype = "dashed",
-             alpha = 0.3, color = "grey50") +
-  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkgrey") +
-  labs(x = "Chromosome", y = "-log10(p-value)",
-       title = "Logrank p-value: Gene Amplification",
-       color = "Survival effect") +
-  theme_minimal() +
-  theme(axis.text.x = element_text(size = 7))
-```
 -> significant regions on chromosomes 2, 7, 16, 19 (worse survival) and 4, 11 (better survival)
 
 ```{r}
@@ -680,14 +647,6 @@ geom_label_repel(
       size = 16
     )
   )
-
-ggsave(
-  "genome_wide.png",
-  width = 18,
-  height = 7,
-  dpi = 600,
-  bg = "white"
-)
 ```
 
 
@@ -939,18 +898,4 @@ legend("topright", legend = c("Higher in ESCC", "Higher in EAC", "Not significan
 
 ```
 
-```{r}
-BiocManager::install("maftools")
-library(maftools)
-
-data(famous_oncogenes)
-```
-
-
-```{r}
-km_scna("IGF2")
-```
-```{r}
-km_gene("NMT1")
-```
 

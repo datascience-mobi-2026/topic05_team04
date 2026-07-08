@@ -498,30 +498,17 @@ df_logrank_allgenes_sorted
 ```
 --> No significant genes can be identified via broad analysis because of FDR correction.
 
-Check model using survminer:
-```{r}
-library(survival)
-library(survminer)
-
-inv_gene <- "CNFN"
-inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
-expr <- tpm_tumor[inv_gene_id, ]
-group <- ifelse(expr > median(expr), "High", "Low")
-
-surv_time <- ifelse(!is.na(days_to_death), days_to_death,
-                    tumor_metadata$'paper_Days to last known alive')
-event <- ifelse(vital_status == "Dead", 1, 0)
-
-
-df <- data.frame(time = surv_time, event = event, group = group)
-df <- df[!is.na(df$time), ]
-
-fit <- survfit(Surv(time, event) ~ group, data = df)
-ggsurvplot(fit, data = df, pval = TRUE, conf.int = TRUE,
-           title = paste("Kaplan-Meier –", inv_gene))
-```
 
 ```{r}
+if (!requireNamespace("BiocManager", quietly = TRUE))
+    install.packages("BiocManager")
+BiocManager::install("biomaRt", force = TRUE)
+library(biomaRt)
+mart <- useEnsembl(
+  biomart = "genes",
+  dataset = "hsapiens_gene_ensembl",
+  host = "https://www.ensembl.org"
+)
 gene_data <- getBM(
   attributes = c("hgnc_symbol", "chromosome_name", "start_position", "gene_biotype"),
   filters = "hgnc_symbol",
@@ -565,11 +552,7 @@ chr_mid <- tapply(results_genome_expr$genome_pos, results_genome_expr$chr, mean)
 chr_mid <- chr_mid[chr_order[chr_order %in% names(chr_mid)]]
 ```
 
-
-
-
 ```{r}
-genes_to_label <- c("HPCAL1")
 label_df <- results_genome_expr[results_genome_expr$gene %in% genes_to_label, ]
 
 ggplot(results_genome_expr, aes(x = genome_pos, y = -log10(p_value),
@@ -608,33 +591,6 @@ ggplot(results_genome_expr, aes(x = genome_pos, y = -log10(p_value),
   )
 ```
 
-```{r}
-km_gene("AKT1")
-```
 
-```{r}
-chr_focus <- "1"
-start_focus <- 0
-end_focus <- 500000000
-
-results_focus_expr <- results_genome_expr[
-  results_genome_expr$chr == chr_focus &
-  results_genome_expr$position >= start_focus &
-  results_genome_expr$position <= end_focus, 
-]
-
-ggplot(results_focus_expr, aes(x = position, y = -log10(p_value),
-                                      color = p_value < 0.05,
-                                      label = gene)) +
-  geom_point(size = 2, alpha = 0.8) +
-  geom_text(data = results_focus_expr[results_focus_expr$p_value < 0.05, ],
-            vjust = -0.8, size = 3, color = "steelblue") +
-  scale_color_manual(values = c("FALSE" = "grey", "TRUE" = "steelblue"),
-                     labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05")) +
-  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkgrey") +
-  labs(x = paste0("Chr", chr_focus, " position (bp)"),
-       y = "-log10(p-value)", color = "Significance") +
-  theme_minimal()
-```
 
 

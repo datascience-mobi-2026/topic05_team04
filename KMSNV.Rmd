@@ -9,9 +9,6 @@ vital_status <- tumor_metadata$vital_status
 days_to_death <- tumor_metadata$days_to_death
 
 km_gene_snv <- function(inv_gene) {
-group1_name <- "Mutated"
-group2_name <- "Not Mutated"
-group_category <- paste0(inv_gene, " Mutation")
 
 tumor_patient_ids <- substr(rownames(tumor_metadata), 1, 12)
 
@@ -158,7 +155,6 @@ ggplot() +
   theme_minimal()
 }
 ```
-
 
 Test for most mutated genes (see oncoprint from Project 1):
 ```{r}

@@ -252,10 +252,9 @@ cin_matched <- cin_score[match(tumor_patient_ids, cin_barcodes)]
 
 group1_cin <- which(cin_matched > median(cin_matched, na.rm = TRUE))
 group2_cin <- which(cin_matched <= median(cin_matched, na.rm = TRUE))
-km_group(group1_cin, group2_cin, "Chromosomal Instability")
+km_group(group1_cin, group2_cin, "Chromosomal Instability", "High", "Low")
 ```
 --> not significant
-
 
 Test for TMB (Tumor Mutational Burden):
 ```{r}
@@ -270,15 +269,9 @@ tmb_matched[is.na(tmb_matched)] <- 0
 
 group1_tmb <- which(tmb_matched > median(tmb_matched))
 group2_tmb <- which(tmb_matched <= median(tmb_matched))
-km_group(group1_tmb, group2_tmb, "Tumor Mutational Burden (TMB)")
+km_group(group1_tmb, group2_tmb, "Tumor Mutational Burden (TMB)", "High", "Low")
 ```
 --> not significant
 
-```{r}
-inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == "HPCAL1"]
-group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.75))
-group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.25))
-km_group(group1, group2, "HPCAL1 Expression")
-```
 
 
