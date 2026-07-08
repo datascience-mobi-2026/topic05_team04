@@ -35,25 +35,6 @@ query_cnv <- GDCquery(
 GDCdownload(query_cnv)
 cnv_data <- GDCprepare(query_cnv)
 
-# lastAnalyseDate <- getFirehoseAnalyzeDates(1)
-# gistic <- getFirehoseData(
-#   dataset = "ESCA",
-#   gistic2_Date = lastAnalyseDate,
-#   GISTIC = TRUE
-# )
-# 
-# gistic_allbygene <- getData(
-#   gistic,
-#   type = "GISTIC", 
-#   platform = "AllByGene"
-# )
-# 
-# gistic_thresholdedbygene <- getData(
-#   gistic,
-#   type = "GISTIC", 
-#   platform = "ThresholdedByGene"
-# )
-
 query <- GDCquery(
   project = project, 
   data.category = "Transcriptome Profiling", 
@@ -186,3 +167,9 @@ dim(sample_metadata)
 # head(sample_metadata)
 colnames(sample_metadata)
 ```
+
+```{r}
+install.packages("tinytex")
+tinytex::install_tinytex()
+```
+
