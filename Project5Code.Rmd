@@ -1,0 +1,376 @@
+---
+title: "Project5Code"
+output: html_document
+---
+
+# 1. Defining function for Logrank-Test and Kaplan-Meier-Plot:
+## Patients are divided into two groups based on features like expression/mutation of a gene or clinical data. The survival of both groups is plotted over time, accounting for the last checkup date of a patient (censored values). Additionally, a Logrank test is performed in order to quantify whether a difference in survival is statistically significant or random.
+
+5.1 Define function for Logrank-Test and Kaplan-Meier-Plot:
+```{r}
+library(ggplot2)
+tumor_metadata <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
+tpm_tumor <- tpm_matrix[,colData(data_se)$tissue_type == "Tumor"]
+tpm_coding <- tpm_matrix[rowData(data_se)$gene_type == "protein_coding",]
+tpm_tumor_coding <- tpm_tumor[rowData(data_se)$gene_type == "protein_coding",]
+vital_status <- tumor_metadata$vital_status
+days_to_death <- tumor_metadata$days_to_death
+
+#Logrank-Test:
+km_group_logrank <- function(group1, group2, group_category) {
+days_to_death1 <- days_to_death[group1]
+days_to_death2 <- days_to_death[group2]
+
+last_known <- tumor_metadata$'paper_Days to last known alive'
+lk_al1 <- last_known[group1][vital_status[group1] == "Alive"]
+lk_al2 <- last_known[group2][vital_status[group2] == "Alive"]
+
+ddd_clean1 <- days_to_death1[is.na(days_to_death1) == "FALSE"]
+ddd_clean2 <- days_to_death2[is.na(days_to_death2) == "FALSE"]
+lk_al_clean1 <- lk_al1[is.na(lk_al1) == "FALSE"]
+lk_al_clean2 <- lk_al2[is.na(lk_al2) == "FALSE"]
+lk_al_sorted1 <- sort(lk_al_clean1)
+lk_al_sorted2 <- sort(lk_al_clean2)
+
+events1 <- c(ddd_clean1, lk_al_clean1)
+events_ordered1 <- sort(events1)
+events_clean1 <- unique(events_ordered1)
+ddd_ordered1 <- sort(ddd_clean1)
+
+events2 <- c(ddd_clean2, lk_al_clean2)
+events_ordered2 <- sort(events2)
+events_clean2 <- unique(events_ordered2)
+ddd_ordered2 <- sort(ddd_clean2)
+
+observed1 <- 0
+expected1 <- 0
+variance  <- 0
+at_risk1  <- length(group1)
+at_risk2  <- length(group2)
+events_all <- sort(unique(c(events_clean1, events_clean2)))
+for (i in events_all) {
+  dead1    <- sum(ddd_ordered1 == i)
+  dead2    <- sum(ddd_ordered2 == i)
+  dead_all <- dead1 + dead2
+  cen1     <- sum(lk_al_clean1 == i)
+  cen2     <- sum(lk_al_clean2 == i)
+  at_risk_all <- at_risk1 + at_risk2
+
+  if (dead_all > 0) {
+    observed1 <- observed1 + dead1
+    expected1 <- expected1 + (dead_all * (at_risk1 / at_risk_all))
+    if (at_risk_all > 1) {
+      variance <- variance + (dead_all * (at_risk1/at_risk_all) * 
+                              (at_risk2/at_risk_all) * 
+                              (at_risk_all - dead_all) / (at_risk_all - 1))
+    }
+  }
+  at_risk1 <- at_risk1 - dead1 - cen1
+  at_risk2 <- at_risk2 - dead2 - cen2
+}
+if (variance == 0) return(NA_real_)
+
+stat1   <- (observed1 - expected1)^2 / variance
+p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
+direction <- ifelse(observed1 > expected1, 1, -1)
+return(c(chisquared = stat1, p = p_value, direction = direction))
+}
+
+#For Kaplan-Meier-Plot:
+km_group <- function(group1, group2, group_category, group1_name, group2_name) { 
+days_to_death1 <- days_to_death[group1]
+days_to_death2 <- days_to_death[group2]
+last_known <- tumor_metadata$'paper_Days to last known alive'
+last_known_alive <- last_known[vital_status == "Alive"]
+
+lk_al1 <- last_known[group1][vital_status[group1] == "Alive"]
+lk_al2 <- last_known[group2][vital_status[group2] == "Alive"]
+
+ddd_clean1<- days_to_death1[is.na(days_to_death1) == "FALSE"]
+ddd_clean2 <- days_to_death2[is.na(days_to_death2) == "FALSE"]
+lk_al_clean1 <- lk_al1[is.na(lk_al1) == "FALSE"]
+lk_al_clean2 <- lk_al2[is.na(lk_al2) == "FALSE"]
+lk_al_sorted1 <- sort(lk_al_clean1)
+lk_al_sorted2 <- sort(lk_al_clean2)
+
+events1 <- c(ddd_clean1, lk_al_clean1)
+events_ordered1 <- sort(events1)
+events_clean1 <- unique(events_ordered1)
+ddd_ordered1 <- sort(ddd_clean1)
+events2 <- c(ddd_clean2, lk_al_clean2)
+events_ordered2 <- sort(events2)
+events_clean2 <- unique(events_ordered2)
+ddd_ordered2 <- sort(ddd_clean2)
+
+surv_prob1 <- list()
+censoring1 <- list()
+prob_value <- 100
+at_risk <- length(group1)
+for (i in events_clean1) {
+  if (i %in% ddd_ordered1) {
+     dead <- sum(ddd_ordered1 == i)
+     prob_value <- prob_value * (1 - (dead / at_risk)) 
+     at_risk <- at_risk - dead
+     for (k in 1:dead) {
+          surv_prob1[[length(surv_prob1) + 1]] <- prob_value
+        }
+  }
+  if (i %in% lk_al_clean1) {
+     lk <- sum(lk_al_clean1 == i)
+     at_risk <- at_risk - lk
+     for (k in 1:lk) {
+          censoring1[[length(censoring1) + 1]] <- prob_value
+        }
+  }
+}
+
+df_surv1 <- data.frame(
+  days_death = unlist(ddd_ordered1),
+  survival = unlist(surv_prob1)
+)
+
+df_cen1 <- data.frame(
+    censoring = unlist(censoring1),
+    days_cen = unlist(lk_al_sorted1)
+)
+
+surv_prob2 <- list()
+censoring2 <- list()
+prob_value <- 100
+at_risk <- length(group2)
+for (i in events_clean2) {
+  if (i %in% ddd_ordered2) {
+     dead <- sum(ddd_ordered2 == i)
+     prob_value <- prob_value * (1 - (dead / at_risk)) 
+     at_risk <- at_risk - dead
+     for (k in 1:dead) {
+          surv_prob2[[length(surv_prob2) + 1]] <- prob_value
+        }
+  }
+  if (i %in% lk_al_clean2) {
+     lk <- sum(lk_al_clean2 == i)
+     at_risk <- at_risk - lk
+     for (k in 1:lk) {
+          censoring2[[length(censoring2) + 1]] <- prob_value
+        }
+  }
+}
+
+df_surv2 <- data.frame(
+  days_death = unlist(ddd_ordered2),
+  survival = unlist(surv_prob2)
+)
+
+df_cen2 <- data.frame(
+    censoring = unlist(censoring2),
+    days_cen = unlist(lk_al_sorted2)
+)
+
+result <- km_group_logrank(group1, group2, group_category)
+stat1   <- result["chisquared"]
+p_value <- result["p"]
+
+color_values <- c("firebrick", "steelblue")
+names(color_values) <- c(group1_name, group2_name)
+
+ggplot() +
+  geom_step(data = df_surv1, aes(x = days_death, y = survival, color = group1_name), linewidth = 0.8, direction = "hv") +
+  geom_point(data = df_cen1[3:(length(df_cen1$days_cen) - 2),], aes(x = days_cen, y = censoring), color = "black", size = 2, shape = "I") +
+  geom_step(data = df_surv2, aes(x = days_death, y = survival, color = group2_name), linewidth = 0.8, direction = "hv") +
+  geom_point(data = df_cen2[3:(length(df_cen2$days_cen) - 2),], aes(x = days_cen, y = censoring), color = "black", size = 2, shape = "I") +
+  scale_color_manual(values = color_values) +
+  annotate(
+    "text",
+    x = max(c(df_surv1$days_death, df_surv2$days_death)) * 0.5,
+    y = 87,
+    label = paste0(
+      "Log-rank test\n",
+      "\u03C7² = ", round(stat1, 2),
+      "\np = ", signif(p_value, 3)
+    ),
+    hjust = 0,
+    size = 4
+  ) +
+  labs(title = paste0("Kaplan-Meier Curves: ", group_category), 
+       x = "Days", 
+       y = "Survival probability", 
+       color = group_category) +
+
+  scale_y_continuous(
+    limits = c(0, 100),
+    breaks = seq(0, 100, 20)
+  ) +
+  
+  theme_classic(base_size = 20) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 25
+    ),
+    axis.title = element_text(
+      size = 22,
+      face = "bold"
+    ),
+    axis.text = element_text(
+      size = 16,
+      color = "black"
+    ),
+    legend.position = c(0.82, 0.82),
+    legend.background = element_blank(),
+    legend.key = element_blank(),
+    legend.title = element_text(
+      size = 16,
+      face = "bold"
+    ),
+    legend.text = element_text(
+      size = 13
+    )
+  )
+}
+```
+
+## We can now build further functions from the implemented functions, in order to investigate the impact of gene expression, SNVs, sCNAs, or clinical data on survival. In each case, patients have to be divided into two subgroups. For expression- and sCNA-data, this is done by taking the upper and lower quartile of patients for the expression/copy number status of a specific gene. For SNVs, we split the groups by whether the sample shows an SNV mutation or not for the investigated gene.
+
+Defining further functions:
+```{r}
+#For gene expression Logrank-Test
+km_gene_logrank <- function(inv_gene) {
+inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
+group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.75))
+group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.25))
+group_category <- paste0(inv_gene, " Expression")
+result <- km_group_logrank(group1, group2, group_category)
+chisquared <- result["chisquared"]
+p <- result["p"]
+direction <- result["direction"]
+return(c(chisquared, p, direction))
+}
+
+#For gene expression Kaplan-Meier-Plot
+km_gene <- function(inv_gene) {
+inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
+group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.75))
+group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.25))
+group1_name <- "High"
+group2_name <- "Low"
+group_category <- paste0(inv_gene, " Expression")
+km_group(group1, group2, group_category, group1_name, group2_name)
+}
+
+#For SNV Logrank-Test
+km_snv_logrank <- function(inv_gene) {
+tumor_patient_ids <- substr(rownames(tumor_metadata), 1, 12)
+mutated_patients <- unique(substr(maf_data$Tumor_Sample_Barcode[maf_data$Hugo_Symbol == inv_gene], 1, 12))
+group1 <- which(tumor_patient_ids %in% mutated_patients)
+group2 <- which(!tumor_patient_ids %in% mutated_patients)
+group_category <- paste0(inv_gene, " Mutation")
+result <- km_group_logrank(group1, group2, group_category)
+chisquared <- result["chisquared"]
+p <- result["p"]
+direction <- result["direction"]
+return(c(chisquared, p, direction))
+}
+
+# For SNV Kaplan-Meier-Plot:
+km_snv <- function(inv_gene) {
+tumor_patient_ids <- substr(rownames(tumor_metadata), 1, 12)
+mutated_patients <- unique(substr(maf_data$Tumor_Sample_Barcode[maf_data$Hugo_Symbol == inv_gene], 1, 12))
+group1 <- which(tumor_patient_ids %in% mutated_patients)
+group2 <- which(!tumor_patient_ids %in% mutated_patients)
+group1_name <- "Mutated"
+group2_name <- "Wild Type"
+group_category <- paste0(inv_gene, " Mutation")
+km_group(group1, group2, group_category, group1_name, group2_name)
+}
+
+# For sCNA Logrank-Test:
+km_scna_logrank <- function(inv_gene) {
+if (!inv_gene %in% gistic_thresholdedbygene$Gene.Symbol) {
+    cat("Gene not found:", inv_gene, "\n")
+    return(NULL)
+  }
+scna_values <- gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == inv_gene, ]
+n_amp <- sum(scna_values >= 1)
+n_del <- sum(scna_values <= -1)
+if (n_amp >= n_del) {
+    group1 <- which(scna_values >= 1)
+    group2 <- which(scna_values == 0 | scna_values <= -1)
+  } 
+else {
+    group1 <- which(scna_values == 0 | scna_values >= 1)
+    group2 <- which(scna_values <= -1)
+  }
+group_category <- paste0(inv_gene, " Copy Number Status")
+result <- km_group_logrank(group1, group2, group_category)
+chisquared <- result["chisquared"]
+p <- result["p"]
+direction <- result["direction"]
+return(c(chisquared, p, direction))
+}
+
+#For sCNA Kaplan-Meier-Plot
+km_scna <- function(inv_gene) {
+if (!inv_gene %in% gistic_thresholdedbygene$Gene.Symbol) {
+    cat("Gene not found:", inv_gene, "\n")
+    return(NULL)
+  }
+scna_values <- gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == inv_gene, ]
+n_amp <- sum(scna_values >= 1)
+n_del <- sum(scna_values <= -1)
+if (n_amp >= n_del) {
+    group1 <- which(scna_values >= 1)
+    group2 <- which(scna_values == 0 | scna_values <= -1)
+    group1_name <- "Amplified"
+    group2_name <- "No Change / Deleted"
+  } 
+else {
+    group1 <- which(scna_values == 0 | scna_values >= 1)
+    group2 <- which(scna_values <= -1)
+    group1_name <- "No Change / Amplified"
+    group2_name <- "Deleted"
+  }
+group_category <- paste0(inv_gene, " Copy Number Status")
+km_group(group1, group2, group_category, group1_name, group2_name)
+}
+```
+
+# 5.2 Gene expression and survival
+## We can now check the impact on survival of certain overexpressed genes, that we have identified from the Volcano-Plot in subproject 3:
+```{r}
+overexpressed_genes <- c("CXCL1", "CDCA3", "MMP3", "UBE2C", "DBF4", "NEK2")
+df_kmgenes <- data.frame()
+for (gene in overexpressed_genes) {
+  result <- km_gene_logrank(gene)
+  p <- as.numeric(result["p"])
+  direction <- result["direction"]
+  df_kmgene <- data.frame(gene = gene, pvalue = p, direction = direction)
+  df_kmgenes <- rbind(df_kmgenes, df_kmgene)
+}
+df_kmgenes
+```
+Of the over-/underexpressed genes, none have a statistically significant impact on survival (p\>0.05).
+
+
+# 5.3 SNVs and survival
+## Patients are now again divided into two groups, this time based on whether their cancer genome exhibits a specific SNV mutation. We perform the same analysis among the two groups like in 5.1. Since only the top 2-3 frquently mutated genes from the oncoplot allow for a relatively even split of the patients into two groups, weill only perform this test for TP53 and . Since we also want to investigate clinical features such as subtype or cancer stage, we will define a general function to perform Kaplan-Meier-Analysis and Logrank tests on any definition of patient soubgroups:
+
+```{r}
+km_snv("TP53")
+```
+
+```{r}
+km_gene_logrank <- function(inv_gene) {
+inv_gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == inv_gene]
+group1 <- which(tpm_tumor_coding[inv_gene_id,] > quantile(tpm_tumor_coding[inv_gene_id,], 0.75))
+group2 <- which(tpm_tumor_coding[inv_gene_id,] < quantile(tpm_tumor_coding[inv_gene_id,], 0.25))
+group_category <- paste0(inv_gene, " Expression")
+result <- km_group_logrank(group1, group2, group_category)
+chisquared <- result["chisquared"]
+p <- result["p"]
+direction <- result["direction"]
+return(c(chisquared, p, direction))
+}
+```
+
+
