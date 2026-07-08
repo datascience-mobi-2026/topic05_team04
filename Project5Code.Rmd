@@ -1,14 +1,21 @@
 ---
 title: "Project5Code"
-output: html_document
+output:
+  pdf_document: default
+  html_document: default
 ---
 
-# 5.1 Define function for Logrank-Test and Kaplan-Meier-Plot:
-## Patients are divided into two groups based on features like expression/mutation of a gene or clinical data. The survival of both groups is plotted over time, accounting for the last checkup date of a patient (censored values). Additionally, a Logrank test is performed in order to quantify whether a difference in survival is statistically significant or random.
+# Subproject 5 (Survival Analysis):
+
+## 5.1 Define function for Logrank-Test and Kaplan-Meier-Plot:
+
+### Patients are divided into two groups based on features like expression/mutation of a gene or clinical data. The survival of both groups is plotted over time, accounting for the last checkup date of a patient (censored values). Additionally, a Logrank-Test is performed in order to quantify whether a difference in survival is statistically significant or random.
 
 Define general functions:
+
 ```{r}
 library(ggplot2)
+library(SummarizedExperiment)
 tumor_metadata <- colData(data_se)[colData(data_se)$tissue_type == "Tumor",]
 tpm_tumor <- tpm_matrix[,colData(data_se)$tissue_type == "Tumor"]
 tpm_coding <- tpm_matrix[rowData(data_se)$gene_type == "protein_coding",]
@@ -231,17 +238,20 @@ ggplot() +
 ```
 
 Test function using weight as a parameter:
+
 ```{r}
 high_weight <- which(tumor_metadata$paper_MutationRate > median(tumor_metadata$paper_MutationRate, na.rm = TRUE))
 low_weight <- which(tumor_metadata$paper_MutationRate < median(tumor_metadata$paper_MutationRate, na.rm = TRUE))
 group_category <- "Weight"
 km_group(high_weight, low_weight, group_category, "High", "Low")
 ```
+
 As expected, heavier patients have a significantly worse survival prognosis compared to less heavy patients.
 
-## We can now build further functions from the implemented functions, in order to investigate the impact of gene expression, SNVs, and sCNAs. In each case, patients have to be divided into two subgroups. For expression- and sCNA-data, this is done by taking the upper and lower quartile of patients for the expression/copy number status of a specific gene. For SNVs, we split the groups by whether the sample shows an SNV mutation or not for the investigated gene.
+We can now build further functions from the implemented functions, in order to investigate the impact of gene expression, SNVs, and sCNAs. In each case, patients have to be divided into two subgroups. For expression- and sCNA-data, this is done by taking the upper and lower quartile of patients for the expression/copy number status of a specific gene. For SNVs, we split the groups by whether the sample shows an SNV mutation or not for the investigated gene.
 
 Defining further functions:
+
 ```{r}
 #For gene expression Logrank-Test
 km_gene_logrank <- function(inv_gene) {
@@ -344,10 +354,12 @@ km_group(group1, group2, group_category, group1_name, group2_name)
 }
 ```
 
-# 5.2 Subtypes
-## Before we focus on genomic data, we can look at clinical features like subtype, and investigate how they differ in survival prognosis. After our analysis regarding the two subtypes in Project 4, it is interesting to ask how EAC and ESCC might have a different survival prognosis.
+## 5.2 Subtypes
+
+### Before we focus on genomic data, we can look at clinical features like subtype, and investigate how they differ in survival prognosis. After our analysis regarding the two subtypes in Project 4, it is interesting to ask how EAC and ESCC might have a different survival prognosis.
 
 Investigate survival for EAC vs. ESCC:
+
 ```{r}
 eac_samples <- which(tumor_metadata$'paper_Histological Type' == "AC")
 escc_samples <- which(tumor_metadata$'paper_Histological Type' == "ESCC")
@@ -360,6 +372,7 @@ sum(is.na(days_to_death_escc)) / length(escc_samples)
 ```
 
 Survival rate appears to be higher for ESCC. We can assess this observation by performing the Logrank-Test and Kaplan-Meier-Analysis:
+
 ```{r}
 group1 <- eac_samples
 group2 <- escc_samples
@@ -548,12 +561,15 @@ ggplot() +
     legend.key = element_blank()
   )
 ```
+
 The Kaplan-Meier-Plot confirms the observation that EAC seems to have a worse survival rate compared to ESCC. This is contradictory to larger epidemiological studies which show a better survival prognosis in EAC compared to ESCC (Loew et al., 2024).
 
-# 5.3 Pathway analysis, TMB, and chromosomal instability - impact on survival
-## We will now investigate whether the enrichment of certain pathways might have a positive or negative impact on survival in certain patients samples. We will take the definition of genes belonging to a pathway from the GSVA library. Then we will look at how dividing patients into two subgroups by TMB and chromosomal instability might show a difference in survival prognosis between them.
+## 5.3 Pathway analysis, TMB, and chromosomal instability - impact on survival
+
+### We will now investigate whether the enrichment of certain pathways might have a positive or negative impact on survival in certain patients samples. We will take the definition of genes belonging to a pathway from the GSVA library. Then we will look at how dividing patients into two subgroups by TMB and chromosomal instability might show a difference in survival prognosis between them.
 
 Pathway analysis:
+
 ```{r}
 if (!requireNamespace("GSVA", quietly = TRUE)) {
     BiocManager::install("GSVA")}
@@ -611,9 +627,11 @@ ggplot(df_gsva, aes(x = pathway, y = p_adj, fill = p_adj < 0.05)) +
     axis.text.x = element_text(angle = 90, hjust = 1, vjust = 1, face = "bold", size = 8)
   )
 ```
+
 We see that after FDR correction, no single pathway is significant for survival.
 
 We now test how tumor mutational burden influences survival:
+
 ```{r}
 tmb <- as.data.frame(table(maf_data$Tumor_Sample_Barcode))
 colnames(tmb) <- c("sample", "n_mutations")
@@ -628,9 +646,11 @@ group1_tmb <- which(tmb_matched > median(tmb_matched))
 group2_tmb <- which(tmb_matched <= median(tmb_matched))
 km_group(group1_tmb, group2_tmb, "Tumor Mutational Burden (TMB)", "High", "Low")
 ```
+
 There seems to be no significant correlation of TMB with survival, although a slight trend of worse survival is noticeable in patients with higher TMB.
 
 The same can be done for chromosomal instability:
+
 ```{r}
 cin_score <- colSums(gistic_thresholdedbygene != 0) / nrow(gistic_thresholdedbygene)
 cin_barcodes <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)), 1, 12)
@@ -640,11 +660,13 @@ group1_cin <- which(cin_matched > median(cin_matched, na.rm = TRUE))
 group2_cin <- which(cin_matched <= median(cin_matched, na.rm = TRUE))
 km_group(group1_cin, group2_cin, "Chromosomal Instability", "High", "Low")
 ```
---> Also no significant association with negative/positive survival prognosis.
 
+Also no significant association with negative/positive survival prognosis.
 
-# 5.4 Gene expression and survival
-## We can now check the impact on survival of certain overexpressed genes, that we have identified from the Volcano-Plot in subproject 3:
+## 5.4 Gene expression and survival
+
+### We can now check the impact on survival of certain overexpressed genes, that we have identified from the Volcano-Plot in subproject 3:
+
 ```{r}
 overexpressed_genes <- c("CXCL1", "CDCA3", "MMP3", "UBE2C", "DBF4", "NEK2")
 df_kmgenes <- data.frame()
@@ -658,11 +680,12 @@ for (gene in overexpressed_genes) {
 rownames(df_kmgenes) <- NULL
 df_kmgenes
 ```
+
 Of the over-/underexpressed genes, none have a statistically significant impact on survival (p\>0.05).
 
+## 5.5 SNVs and survival
 
-# 5.5 SNVs and survival
-## Patients are now again divided into two groups, this time based on whether their cancer genome exhibits a specific SNV mutation. We perform the same analysis among the two groups like in 5.1. Since only the top 2-3 frquently mutated genes from the oncoplot allow for a relatively even split of the patients into two groups, weill only perform this test for TP53 and . Since we also want to investigate clinical features such as subtype or cancer stage, we will define a general function to perform Kaplan-Meier-Analysis and Logrank tests on any definition of patient soubgroups:
+### Patients are now again divided into two groups, this time based on whether their cancer genome exhibits a specific SNV mutation. We perform the same analysis among the two groups like in 5.1. Since only the top 2-3 frquently mutated genes from the oncoplot allow for a relatively even split of the patients into two groups, weill only perform this test for TP53 and . Since we also want to investigate clinical features such as subtype or cancer stage, we will define a general function to perform Kaplan-Meier-Analysis and Logrank tests on any definition of patient soubgroups:
 
 ```{r}
 snv_genes <- c("TP53", "FAT3", "KMT2D")
@@ -677,10 +700,12 @@ for (gene in snv_genes) {
 rownames(df_km_snvs) <- NULL
 df_km_snvs
 ```
+
 None of the most frequently mutated genes from the oncoprint show significant impact on survival.
 
-# 5.6 sCNAs and survival
-## We will now also look at some of the most frequently amplified/deleted genes, as identified in the oncoprint, and investigate their impact on survival.
+## 5.6 sCNAs and survival
+
+### We will now also look at some of the most frequently amplified/deleted genes, as identified in the oncoprint, and investigate their impact on survival.
 
 ```{r}
 scna_genes <- c("TP53", "FAT3", "KMT2D")
@@ -696,10 +721,12 @@ rownames(df_km_scnas) <- NULL
 df_km_scnas
 ```
 
-# 5.7 Genome-wide sCNA analysis
-## Since we know from Project 1 that copy number status of adjacent genes often correlates, we can perform a genome-wide analysis of copy number status impact on survival. We will perform Logrank-Tests based on copy number status (km_scna_logrank), and plot the results over all chromosomes. We will aslo take into consideration the direction, meaning whether a gene positively or negatively influences survival. Because of the correlation of adjacent genes, there is a so-called linkage equilibrium in the tests we are performing, meaning the tests are not independent from each other. We can therefore neglect FDR-correction, which will provide us with more useful results that might give us insight into SVs with significant impact on survival.
+## 5.7 Genome-wide sCNA analysis
+
+### Since we know from Project 1 that copy number status of adjacent genes often correlates, we can perform a genome-wide analysis of copy number status impact on survival. We will perform Logrank-Tests based on copy number status (km_scna_logrank), and plot the results over all chromosomes. We will aslo take into consideration the direction, meaning whether a gene positively or negatively influences survival. Because of the correlation of adjacent genes, there is a so-called linkage equilibrium in the tests we are performing, meaning the tests are not independent from each other. We can therefore neglect FDR-correction, which will provide us with more useful results that might give us insight into SVs with significant impact on survival.
 
 Code for genome-wide plot (this code takes a while):
+
 ```{r}
 library(biomaRt)
 mart <- useMart("ensembl", dataset = "hsapiens_gene_ensembl",
@@ -774,6 +801,7 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
     legend.text = element_text(size = 9)
   )
 ```
+
 We see several "spikes", which show a significant positive or negative impact on survival. We will highlight the top genes from each spike, as well as some other relevant genes in those spikes:
 
 ```{r}
@@ -869,7 +897,9 @@ geom_label_repel(
     )
   )
 ```
+
 We are now also going to investigate the correlation of spikes among each other. For that we have to define boundaries for each spike and extract the genes from them. We then plot the correlation between each cluster:
+
 ```{r}
 chr_focus2 <- "2"
 start_focus2 <- 0
@@ -961,9 +991,11 @@ corrplot(cor_clusters,
          mar = c(0, 0, 2, 0),
          main = "Correlation between significant sCNA Clusters")
 ```
+
 The correlation among the clusters is very weak as we can see.
 
 Next, we are also going to investigate whether the spikes correlate with a specific subtype:
+
 ```{r}
 cluster_scores_df <- as.data.frame(cluster_matrix)
 cluster_barcodes <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-1]), 1, 12)
@@ -1004,9 +1036,11 @@ legend("topright", legend = c("Higher in ESCC", "Higher in EAC", "Not significan
        fill = c("firebrick", "steelblue", "grey70"), cex = 0.8)
 
 ```
+
 Except for the spike on Chromosome 7, all spikes seem to be more associated with one of the subtypes. We know from our previous analysis, that survival prognosis is significantly better for ESCC compared to EAC, at least in our cohort. Although spikes seem to correlate with subtypes, this correlation alone is not the reason for their impact on survival, since we can see that the positive spikes (4 and 11) don't both correlate with ESCC, and the negative spikes (2, 7, 16, 19) don't all correlate with EAC. However, we still see that part of the significance of these results might stem from the fact that they are associated with one of the cancer subtypes.
 
 For comparison: if we do the same genome-wide plot for expression data, we don't get spikes but rather a lot of dispersed significant genes, which doesn't provide us with any useful results because of FDR:
+
 ```{r}
 # Logrank-Test:
 gene_data <- gene_data[gene_data$chromosome_name %in% c(as.character(1:22), "X") &
@@ -1084,8 +1118,9 @@ ggplot(results_genome_expr, aes(x = genome_pos, y = -log10(p_value),
   )
 ```
 
-# 5.8 Building a regression model
-## Although it is very difficult to asses a causality between the identified genomic regions and an impact of survival, we can still use these results to build a regression model. This will help predict the survival for a patient based on their sCNA profile:
+## 5.8 Building a regression model
+
+### Although it is very difficult to asses a causality between the identified genomic regions and an impact of survival, we can still use these results to build a regression model. This will help predict the survival for a patient based on their sCNA profile:
 
 ```{r}
 library(survival)
@@ -1111,9 +1146,11 @@ cox_df <- data.frame(time = time, event = event, scna_matched)
 cox_model <- coxph(Surv(time, event) ~ ., data = cox_df)
 summary(cox_model)
 ```
-We get a concordance value of 0.63, which isn't particularly high but in a clinical context can still be used for predicting survival in patients. The concordance value is also significantly higher with spike genes compared to a regression model built from random genes (C<0.55).
+
+We get a concordance value of 0.63, which isn't particularly high but in a clinical context can still be used for predicting survival in patients. The concordance value is also significantly higher with spike genes compared to a regression model built from random genes (C\<0.55).
 
 Testing the regression model (on our own data):
+
 ```{r}
 complete_idx <- complete.cases(cox_df)
 risk_score_full <- rep(NA, nrow(cox_df))
@@ -1127,11 +1164,12 @@ group1 <- which(risk_score_full > median(risk_score_full, na.rm = TRUE))
 group2 <- which(risk_score_full <= median(risk_score_full, na.rm = TRUE))
 km_group(group1, group2, "Cox Risk Score", "High", "Low")
 ```
+
 We see, that the Risk Score provided by the Cox Model predicts survival very well for our patient cohort. Nevertheless, for a real validation of the regression model, the Risk Score would have to be testes on a different cohort, that wasn't used for training of the regression model. This limitation was due to the low number of samples (n=185) that were available for our analysis.
 
+## 5.9 Causality vs. correlation
 
-# 5.9 Causality vs. correlation
-## Investigating for each top gene the relationship with expression, to identify for which genes there might actually be causality instead of just correlation. For that, we are going to perform the Logrank Tests for expression (km_gene_logrank) on all spike genes.
+### Investigating for each top gene the relationship with expression, to identify for which genes there might actually be causality instead of just correlation. For that, we are going to perform the Logrank Tests for expression (km_gene_logrank) on all spike genes.
 
 ```{r}
 spike_genes <- c("NAP1L4", "HPCAL1", "SHROOM3", "SAP25", "POP4", "BCL7C")
@@ -1148,12 +1186,12 @@ df_kmspikes
 ```
 
 The only gene with significance in both amplification and expression here is HPCAL1. We can visualize the Kaplan-Meier-Plots of HPCAL1 for both amplification and expression again:
+
 ```{r}
 km_scna("HPCAL1")
 km_gene("HPCAL1")
 ```
 
-# Sources
-Loew A, Schneider C, Pflüger M, Mantke R, Weylandt KH, Gretschel S. Versorgungsrealität des Ösophaguskarzinoms im Bundesland Brandenburg : Ein Vergleich zwischen Plattenepithel- und Adenokarzinomen [Treatment reality of esophageal cancer in the Federal State of Brandenburg : Comparison between squamous cell carcinoma and adenocarcinoma]. Chirurgie (Heidelb). 2024 Oct;95(10):825-832. 
+## Sources
 
-
+Loew A, Schneider C, Pflüger M, Mantke R, Weylandt KH, Gretschel S. Versorgungsrealität des Ösophaguskarzinoms im Bundesland Brandenburg : Ein Vergleich zwischen Plattenepithel- und Adenokarzinomen [Treatment reality of esophageal cancer in the Federal State of Brandenburg : Comparison between squamous cell carcinoma and adenocarcinoma]. Chirurgie (Heidelb). 2024 Oct;95(10):825-832.
