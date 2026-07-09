@@ -282,7 +282,7 @@ intersect(top1000_ampl$gene, top1000_expr$gene_name)
 
 ```{r violin_plot, fig.width=10, fig.height=6}
 # Die drei Top-Kandidaten, die wir vergleichen wollen
-candidate_genes <- c("CDCA3", "DBF4", "NEK2")
+candidate_genes <- c("CDCA3", "DBF4", "NEK2", "MMP3", "UBE2C")
 
 violin_df <- do.call(rbind, lapply(candidate_genes, function(g) {
 
