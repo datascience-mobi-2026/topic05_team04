@@ -323,7 +323,7 @@ group_category <- "Weight"
 km_group(high_weight, low_weight, group_category, "High", "Low")
 ```
 
-As expected, heavier patients have a significantly worse survival prognosis compared to less heavy patients.
+As expected, heavier patients have a significantly worse survival prognosis compared to less heavy patients. So we see that our self-implemented function works.
 
 We can now build further functions from the implemented functions, in order to investigate the impact of gene expression, SNVs, and sCNAs. In each case, patients have to be divided into two subgroups. For expression- and sCNA-data, this is done by taking the upper and lower quartile of patients for the expression/copy number status of a specific gene. For SNVs, we split the groups by whether the sample shows an SNV mutation or not for the investigated gene.
 
@@ -638,7 +638,6 @@ ggplot() +
     legend.key = element_blank()
   )
 ```
-
 The Kaplan-Meier-Plot confirms the observation that EAC seems to have a worse survival rate compared to ESCC. This is contradictory to larger epidemiological studies which show a better survival prognosis in EAC compared to ESCC (Loew et al., 2024).
 
 ## 5.3 Pathway analysis, TMB, and chromosomal instability - impact on survival
@@ -778,7 +777,6 @@ for (gene in snv_genes) {
 rownames(df_km_snvs) <- NULL
 df_km_snvs
 ```
-
 None of the most frequently mutated genes from the oncoprint show significant impact on survival.
 
 ## 5.6 sCNAs and survival
