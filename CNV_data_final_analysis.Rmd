@@ -12,13 +12,14 @@ knitr::opts_chunk$set(echo = TRUE)
 library(ggplot2)
 ```
 
----------------------
-1. Filtering of data
----------------------
+# Subproject 2 CNV analysis
 
-STEP 1: Classify sample type
+## 1. Filtering of data
 
-Goal: Extract the sample type code from the TCGA Sample ID and assign each segment a label (Tumor, Normal_blood, Normal_tissue etc.) so we can later filter and compare groups.
+
+### 1.1 Classify sample type
+
+First we want to extract the sample type code from the TCGA Sample ID and assign each segment a label (Tumor, Normal_blood, Normal_tissue etc.) so we can later filter and compare groups.
 ```{r}
 # strsplit splits each sample name at "-" into a vector of parts
 # sapply applies a function to each element of a list
@@ -39,9 +40,9 @@ cnv_data$segment_length <- cnv_data$End - cnv_data$Start
 table(cnv_data$sample_type)
 ```
 
-STEP 2: Filter low-quality segments
+### 1.2 Filter low-quality segments
 
-Goal: How many probes per sample do we need to have significant data?
+How many probes per sample do we need to have significant data?
 Largest difference is between 100-500→>500 but than too much of the data would be excluded.
 Second largest difference is from  <5→5-10 but then the data would not be filtered enough.
 Segments with fewer than 20 probes were excluded based on a noise analysis showing the largest relative decrease in Segment_Mean standard deviation occurring at the 20-probe threshold (SD drop of 0.172), indicating substantially improved signal reliability above this cutoff:
@@ -67,9 +68,9 @@ cnv_filtered <- cnv_data[cnv_data$Num_Probes >= 20, ]
 cat(round(nrow(cnv_filtered) / nrow(cnv_data) * 100, 1), "% of segments retained\n")
 ```
 
-STEP 3: Calculate instability summary
+### 1.3 Calculate instability summary
 
-Goal: Summarize all segments per patient into a single row of instability metrics (n_segments, n_gains, n_losses, FGA (fraction genome altered)) for downstream analysis and plotting.
+Summarize all segments per patient into a single row of instability metrics (n_segments, n_gains, n_losses, FGA (fraction genome altered)) for downstream analysis and plotting.
 
 A Segment_Mean threshold of ±0,2 was used to classify significant gains or losses. Afterwards we calculate the Fraction genome altered of each patient (but only the samples with |Segment_Mean| > 0.2):
 
@@ -98,11 +99,10 @@ table(instability_summary$sample_type)
 ```
 
 
-------------------------------------------
-2. PLOT 1: Genomic instability per patient
-------------------------------------------
 
-Goal: Visualize genomic instability per tumor patient as a stacked bar chart showing the proportion of gains and losses, sorted by total Fraction Genome Altered. The resulting patient ranking may serve as a basis for further survival analysis by stratifying patients into high and low instability groups.
+## 2. Genomic instability per patient
+
+We want to visualize genomic instability per tumor patient as a stacked bar chart showing the proportion of gains and losses, sorted by total Fraction Genome Altered. The resulting patient ranking may serve as a basis for further survival analysis by stratifying patients into high and low instability groups.
 
 ```{r}
 # choose only tumor samples
@@ -141,11 +141,12 @@ ggplot(tumor_long, aes(x = Sample, y = pct, fill = cnv_type)) +
        y    = "Fraction Genome Altered (%)",
        fill = "CNV Type")
 ```
-------------------------------------------
-3. PLOT 4: Genome-wide CNV Frequency Plot
-------------------------------------------
 
-Goal: Show for each genomic region (and also chromosome) what fraction of tumor patients has a gain (red, above 0) or loss (blue, below 0) at that position.
+## 3. Genome-wide CNV Frequency Plot
+
+
+For each genomic region (and also chromosome) we want to analyze  what fraction of tumor patients has a gain (red, above 0) or loss (blue, below 0) at that position. Therefore we use a Frequency-Plot showing the fraction of tumors with gain or loss at each genomic position. This gives us information about unstable chromosomes or the genomic localization of often amplified oncogenes or deleted tumor supressor genes.
+
 
 ```{r}
 # length of each chromosome in base pairs -> important for calculation
@@ -195,9 +196,12 @@ bins$freq_plot <- ifelse(bins$cnv_type == "Loss", -bins$freq, bins$freq)
 # dynamic y-axis limit
 y_max <- max(abs(bins$freq_plot)) * 1.1
 
+# dynamic y-axis limit: tight, only 2% padding
+y_max <- max(abs(bins$freq_plot)) * 1.02
+
 # plot 
 ggplot(bins, aes(x = bin, y = freq_plot, fill = cnv_type)) +
-  geom_col(width = bin_size * 0.9) +
+  geom_col(width = bin_size) +
   geom_hline(yintercept = 0, color = "black", linewidth = 0.4) +
   # vertical dashed lines at chromosome boundaries
   geom_vline(xintercept = chr_lengths$offset, color = "grey60", linewidth = 0.3, linetype = "dashed") +
@@ -208,22 +212,31 @@ ggplot(bins, aes(x = bin, y = freq_plot, fill = cnv_type)) +
                      expand = c(0, 0)) +
   # y-axis: show absolute % values (no negative signs)
   scale_y_continuous(labels = function(x) paste0(abs(round(x * 100)), "%"),
-                     limits = c(-y_max, y_max)) +
+                     limits = c(-y_max, y_max),
+                     expand = c(0, 0)) +
   theme_minimal(base_size = 11) +
   theme(panel.grid.major.x = element_blank(),
         panel.grid.minor   = element_blank(),
-        axis.text.x        = element_text(size = 9)) +
+        axis.text.x        = element_text(size = 9),
+        legend.position    = "top",
+        legend.direction   = "horizontal",
+        legend.justification = "right",
+        legend.title       = element_text(size = 9),
+        legend.text        = element_text(size = 9),
+        legend.margin      = margin(0, 0, -4, 0),
+        plot.title         = element_text(hjust = 0)) +
   labs(title    = "Genome-wide CNV Frequency Plot – Tumor samples",
        subtitle = paste0("n = ", n_tumors, " tumors | Gains (red) / Losses (blue)"),
        x = "Chromosome",
        y = "Frequency")
 ```
 
-------------------------------------------
-4. PLOT 5: Top 20 Chromothripsis Candidates
-------------------------------------------
+## 4. Top 20 Chromothripsis Candidates
 
-Goal: Identify chromosomes with an unusually high number of strong segment switches, which is a key indicator of chromothripsis.
+
+To identify potential chromothripsis candidates, we look for chromosomes with an unusually high number of strong segment switches — rapid oscillations between copy-number states that are a hallmark of chromothripsis. For each tumor sample and chromosome, we count the number of consecutive segment pairs where the absolute difference in segment mean exceeds 0.5, which we define as a "strong switch". Chromosomes with more than 15 segments are retained to ensure sufficient data density, and the top 20 sample–chromosome combinations ranked by switch count are visualized below.
+
+It is important to note that this analysis can only provide an initial hint towards possible chromothripsis candidates. The high number of segment switches is consistent with chromothripsis, but it is not conclusive on its own — similar patterns can arise from other mutational processes such as breakage–fusion–bridge cycles or whole-genome doubling followed by extensive loss of heterozygosity. A definitive assessment of chromothripsis would require a much more comprehensive analysis, including validation of the characteristic copy-number states, assessment of loss of heterozygosity patterns, structural variant analysis to confirm the clustering of rearrangements on a single chromosome, and ideally orthogonal sequencing-based evidence.
 
 ```{r}
 
