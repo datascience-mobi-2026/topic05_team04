@@ -282,7 +282,7 @@ intersect(top1000_ampl$gene, top1000_expr$gene_name)
 
 ```{r violin_plot, fig.width=10, fig.height=6}
 # Die drei Top-Kandidaten, die wir vergleichen wollen
-candidate_genes <- c("CDCA3", "DBF4", "NEK2")
+candidate_genes <- c("CDCA3", "DBF4", "NEK2", "MMP3", "UBE2C")
 
 violin_df <- do.call(rbind, lapply(candidate_genes, function(g) {
 
@@ -346,7 +346,7 @@ label_df <- data.frame(
   y = max(violin_df$expression) * 1.02
 )
 
-violin_plot <- ggplot(
+ggplot(
   violin_df,
   aes(x = gruppe, y = expression, fill = gruppe)
 ) +
@@ -402,15 +402,6 @@ violin_plot <- ggplot(
     panel.grid.minor = element_blank(),
     panel.grid.major.x = element_blank()
   )
-
-ggsave(
-  "candidate_gene_violins.png",
-  violin_plot,
-  width = 12,
-  height = 6,
-  dpi = 600,
-  bg = "white"
-)
 ```
 
 
