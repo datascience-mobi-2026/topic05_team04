@@ -1,0 +1,254 @@
+---
+title: "4.5 final analysis"
+output: html_document
+date: "2026-07-10"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(ggplot2)
+library(SummarizedExperiment)
+```
+
+
+# Subproject 4.2
+
+## 1. Loading data
+
+Load the gene expression data (data_se) and the GISTIC sCNA data for ESCA (Esophageal Carcinoma, TCGA) from the Firehose database. The ESCA dataset contains both ESCC (squamous cell carcinoma) and EAC (adenocarcinoma) samples. Then subset to tumor samples and protein-coding genes only, because we only want to look at actual tumor tissue and genes that are actually translated into proteins.
+
+```{r}
+data_se <- readRDS("data_se.rds")
+gistic_allbygene <- readRDS("gistic_allbygene.rds")
+gistic_thresholdedbygene <- readRDS("gistic_thresholdedbygene.rds")
+```
+
+```{r}
+# filter to tumor samples only
+tumor_idx <- colData(data_se)$tissue_type == "Tumor"
+tumor_metadata <- colData(data_se)[tumor_idx, ]
+
+# get TPM matrix, subset to tumor samples and protein-coding genes
+tpm_matrix <- assay(data_se, "tpm_unstrand")
+tpm_tumor <- tpm_matrix[, tumor_idx]
+coding_idx <- rowData(data_se)$gene_type == "protein_coding"
+tpm_tumor_coding <- tpm_tumor[coding_idx, ]
+
+cat("Tumor samples:", ncol(tpm_tumor_coding), "\n")
+cat("Protein-coding genes:", nrow(tpm_tumor_coding), "\n")
+```
+
+## 2. Correlation analysis
+
+### 2.1 Compute Spearman correlation between sCNA and expression for all genes
+
+For each gene present in both the GISTIC and the expression data, calculate how well the copy number change predicts expression level. Spearman correlation is used because it is robust to outliers and does not assume normality. A high positive rho means that patients with more copies of a gene also express it more strongly.
+
+```{r}
+# find genes present in both datasets
+gene_symbols_common <- intersect(gistic_allbygene$Gene.Symbol, rowData(data_se)$gene_name)
+cat("Genes to test:", length(gene_symbols_common), "\n")
+
+# loop through each gene, match patients by barcode and compute Spearman correlation
+cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
+  gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == g][1]
+  if (is.na(gene_id) || !gene_id %in% rownames(tpm_tumor_coding)) return(NULL)
+  
+  scna_vals <- as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == g, -1])
+  scna_barcodes <- substr(gsub("\\.", "-", colnames(gistic_allbygene)[-1]), 1, 12)
+  
+  expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
+  
+  # match patients by their TCGA barcode
+  matched_idx <- match(expr_barcodes, scna_barcodes)
+  scna_matched <- scna_vals[matched_idx]
+  if (sum(!is.na(scna_matched)) < 10) return(NULL)
+  cor_test <- tryCatch(
+    cor.test(scna_matched, as.numeric(expr_vals), method = "spearman", exact = FALSE),
+    error = function(e) NULL)
+  if (is.null(cor_test)) return(NULL)
+  data.frame(gene = g, correlation = cor_test$estimate, p_value = cor_test$p.value)}))
+
+cat("Genes with results:", nrow(cor_results), "\n")
+```
+
+### 2.2 Histogram of all correlation values
+
+To get an overview of how the correlation is distributed across all genes, we made a histogram of all correlation values. Most genes should cluster around 0 (no relationship), 
+but genes with a positive rho are potential amplification-driven targets like oncogenes, that will be analyzed later.
+
+```{r}
+hist(cor_results$correlation, breaks = 50,
+     main = "sCNA-Expression Correlation: All Genes",
+     xlab = "Spearman rho (sCNA vs. Expression)",
+     col = "steelblue")
+abline(v = 0, lty = 2, col = "darkgrey")
+```
+
+The distribution is slightly shifted to the right of 0, meaning more genes show a positive correlation than a negative one. This makes sense because copy number gains generally lead to more expression. However, there is also a tail on the left side - some genes show a negative correlation, meaning higher copy number is associated with lower expression.
+
+
+### 2.3 Genes with negative correlation
+
+Now we need to check whether any genes show a negative sCNA-expression correlation, which could point to biologically interesting cases like epigenetic silencing of amplified regions or more complex regulatory effects. We looked at the genes with rho < -0.2 and significant p-value.
+
+```{r}
+neg_cor <- cor_results[cor_results$correlation < -0.2 & cor_results$p_value < 0.05, ]
+neg_cor <- neg_cor[order(neg_cor$correlation), ]
+head(neg_cor, 10)
+```
+
+There are genes with a notable negative correlation. The strongest case is LRRC31 (rho ~ -0.39), which is interesting because it also appeared in the top 20 most frequently amplified genes, 
+yet its amplification does not increase expression, it actually correlates with lower expression. This likely reflects epigenetic silencing of the amplified region. 
+CACNA2D3 is a known tumor suppressor gene in ESCA that is often epigenetically silenced, so a negative sCNA-expression correlation could reflect complex regulatory mechanisms.
+Overall, the negative correlations are weaker than the positive ones and are way harder to inetrpret.
+
+
+## 3. Top 20 genes by amplification frequency
+
+The plot shows which 20 genes are most frequently amplified across ESCA tumors and whether that amplification goes along with higher expression.
+Bar length = amplification frequency, color = Spearman rho. Dark red means the amplification drives expression, grey means it does not.
+
+```{r}
+top20_df <- plot_df[order(plot_df$amp_freq, decreasing = TRUE), ][1:20, ]
+top20_df <- top20_df[order(top20_df$amp_freq), ]
+top20_df$gene <- factor(top20_df$gene, levels = top20_df$gene)
+
+ggplot(top20_df, aes(x = amp_freq, y = gene, fill = correlation)) +
+  geom_col() +
+  scale_fill_gradient2(low = "grey80", mid = "orange", high = "firebrick", 
+  midpoint = 0.35, name = "Spearman rho\n(sCNA vs. expression)") +
+  scale_x_continuous(labels = function(x) paste0(round(x * 100), "%")) +
+  labs(title = "Top 20 genes by amplification frequency",
+       x = "Amplification frequency (fraction of tumors with GISTIC = +2)",
+       y = NULL) +
+  theme_bw(base_size = 12) +
+  theme(legend.position = "right")
+```
+
+PPFIA1, FADD, and ANO1 have the highest amplification frequency (~36%) and are all dark red, meaning their amplification strongly correlates with higher expression. 
+
+Table of top 20 genes with their Spearman rho, sorted by correlation:
+```{r}
+rho_table <- top20_df[order(top20_df$correlation, decreasing = TRUE), c("gene", "correlation")]
+rho_table$correlation <- round(rho_table$correlation, 3)
+rownames(rho_table) <- NULL
+colnames(rho_table) <- c("Gene", "Spearman rho")
+rho_table
+```
+
+## 4. Scatter plot for individual genes
+
+The scatter plot shows the relationship between sCNA value and expression for individual top candidate genes. Each dot is one patient.
+The red regression line shows the correlation -> the steeper the line, the stronger the relationship. We show the three genes with the highest combination of amplification frequency and expression correlation from the bar chart above.
+
+```{r}
+# first we established the function to plot sCNA vs. expression for any gene
+plot_gene_correlation <- function(gene_name) {
+  gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == gene_name][1]
+  
+  scna_vals <- as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == gene_name, -1])
+  scna_vals[abs(scna_vals) < 0.05] <- NA
+  scna_vals[scna_vals > 3.5] <- NA
+  scna_barcodes <- substr(gsub("\\.", "-", colnames(gistic_allbygene)[-1]), 1, 12)
+  
+  expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
+  
+  matched_idx <- match(expr_barcodes, scna_barcodes)
+  scna_matched <- scna_vals[matched_idx]
+  
+  scatter_df <- data.frame(scna = scna_matched, expression = as.numeric(expr_vals))
+  scatter_df <- scatter_df[!is.na(scatter_df$scna), ]
+  
+  rho <- round(cor(scatter_df$scna, scatter_df$expression, method = "spearman"), 2)
+  
+  ggplot(scatter_df, aes(x = scna, y = expression)) +
+    geom_point(alpha = 0.5, size = 2) +
+    geom_smooth(method = "lm", color = "firebrick", se = TRUE) +
+    annotate("text", x = Inf, y = -Inf, hjust = 1.1, vjust = -0.5,
+             label = paste0("Spearman rho = ", rho), size = 4, fontface = "italic") +
+    labs(title = paste0(gene_name, ": sCNA value vs. expression"),
+         x = "sCNA value (GISTIC continuous)",
+         y = "Expression (log2 TPM + 1)") +
+    theme_bw(base_size = 12)}
+
+plot_gene_correlation("PPFIA1")
+```
+
+```{r}
+plot_gene_correlation("CTTN")
+```
+
+```{r}
+plot_gene_correlation("CCND1")
+```
+
+All three show a clear positive trend: patients with higher sCNA values also have higher expression. PPFIA1 (rho ~0.81) and CTTN (rho ~0.81) have the strongest correlations in the 
+entire dataset.
+
+
+## 5. Violin plot - amplified vs. not amplified
+
+Using a violin plot we want to directly compare expression levels between patients where a gene is amplified 
+(GISTIC = +2) versus patients where it is not. Rather than using the top amplified and expressed genes from the 
+analysis above, we selected the five genes that could actually be relevant cancer drivers (we found these genes
+in the volcano pot showing different expression of tumor and normal tissue).
+To test whether their amplification also leads to measurably higher expression a Wilcoxon test is used to check whether the difference between the two groups is statistically significant.
+
+```{r}
+candidate_genes <- c("CDCA3", "DBF4", "NEK2", "MMP3", "UBE2C")
+
+violin_df <- do.call(rbind, lapply(candidate_genes, function(g) {
+  gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == g][1]
+  thresh_row <- gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -c(1,2,3)]
+  thresh_vals <- as.character(unlist(thresh_row))
+  thresh_barcodes <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-c(1,2,3)]), 1, 12)
+  expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
+  thresh_matched <- thresh_vals[match(expr_barcodes, thresh_barcodes)]
+  gruppe <- ifelse(thresh_matched == "2", "Amplified", "Non-amplified")
+  data.frame(gen = g, expression = as.numeric(expr_vals), gruppe = gruppe)})) |> na.omit()
+
+pvals <- sapply(candidate_genes, function(g) {
+  sub_df <- violin_df[violin_df$gen == g, ]
+  wilcox.test(sub_df$expression[sub_df$gruppe == "Amplified"],
+              sub_df$expression[sub_df$gruppe == "Non-amplified"])$p.value})
+
+gene_order <- candidate_genes[order(pvals)]
+violin_df$gen <- factor(violin_df$gen, levels = gene_order)
+pvals <- pvals[gene_order]
+
+pval_labels <- ifelse(pvals < 0.001, "p < 0.001",
+                ifelse(pvals < 0.01, paste0("p = ", round(pvals, 3)), paste0("p = ", round(pvals, 2))))
+
+label_df <- data.frame(
+  gen = factor(gene_order, levels = gene_order),
+  label = pval_labels,
+  x = 1.5,
+  y = max(violin_df$expression) * 1.02)
+
+ggplot(violin_df, aes(x = gruppe, y = expression, fill = gruppe)) +
+  geom_violin(alpha = 0.6, trim = TRUE) +
+  geom_boxplot(width = 0.15, fill = "white", outlier.size = 1) +
+  geom_text(data = label_df, aes(x = x, y = y, label = label),
+            inherit.aes = FALSE, size = 5) +
+  facet_wrap(~gen, nrow = 1) +
+  scale_fill_manual(values = c("Amplified" = "firebrick", "Non-amplified" = "steelblue")) +
+  labs(title = "Gene Overexpression by Amplification Status",
+       x = NULL, y = expression(log[2](TPM + 1))) +
+  theme_bw(base_size = 20) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 20),
+        axis.title = element_text(size = 13, face = "bold"),
+        axis.text.x = element_text(size = 13, color = "black"),
+        axis.text.y = element_text(size = 13, color = "black"),
+        strip.text = element_text(size = 15, face = "bold"),
+        legend.position = "none",
+        panel.grid.minor = element_blank(),
+        panel.grid.major.x = element_blank())
+```
+
