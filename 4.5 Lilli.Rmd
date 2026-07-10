@@ -17,8 +17,7 @@ library(SummarizedExperiment)
 # Subproject 4.2
 
 ## 1. Loading data
-
-Load the gene expression data (data_se) and the GISTIC sCNA data for ESCA (Esophageal Carcinoma, TCGA) from the Firehose database. The ESCA dataset contains both ESCC (squamous cell carcinoma) and EAC (adenocarcinoma) samples. Then subset to tumor samples and protein-coding genes only, because we only want to look at actual tumor tissue and genes that are actually translated into proteins.
+First we load the gene expression data (data_se) and the GISTIC sCNA data for ESCA (Esophageal Carcinoma, TCGA) from the Firehose database. The ESCA dataset contains both ESCC (squamous cell carcinoma) and EAC (adenocarcinoma) samples. Then subset to tumor samples and protein-coding genes only, because we only want to look at actual tumor tissue and genes that are actually translated into proteins.
 
 ```{r}
 data_se <- readRDS("data_se.rds")
@@ -52,7 +51,7 @@ For each gene present in both the GISTIC and the expression data, calculate how 
 gene_symbols_common <- intersect(gistic_allbygene$Gene.Symbol, rowData(data_se)$gene_name)
 cat("Genes to test:", length(gene_symbols_common), "\n")
 
-# loop through each gene, match patients by barcode, compute Spearman correlation
+# loop through each gene, match patients by barcode and compute Spearman correlation
 cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
   gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == g][1]
   if (is.na(gene_id) || !gene_id %in% rownames(tpm_tumor_coding)) return(NULL)
@@ -63,27 +62,23 @@ cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
   expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
   expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
   
-  # match patients by their 12-character TCGA barcode
+  # match patients by their TCGA barcode
   matched_idx <- match(expr_barcodes, scna_barcodes)
   scna_matched <- scna_vals[matched_idx]
-  
   if (sum(!is.na(scna_matched)) < 10) return(NULL)
-  
   cor_test <- tryCatch(
     cor.test(scna_matched, as.numeric(expr_vals), method = "spearman", exact = FALSE),
-    error = function(e) NULL
-  )
+    error = function(e) NULL)
   if (is.null(cor_test)) return(NULL)
-  
-  data.frame(gene = g, correlation = cor_test$estimate, p_value = cor_test$p.value)
-}))
+  data.frame(gene = g, correlation = cor_test$estimate, p_value = cor_test$p.value)}))
 
 cat("Genes with results:", nrow(cor_results), "\n")
 ```
 
 ### 2.2 Histogram of all correlation values
 
-Get an overview of how the correlation is distributed across all genes. Most genes should cluster around 0 (no relationship), but genes with a positive rho are potential amplification-driven targets.
+To get an overview of how the correlation is distributed across all genes, we made a histogram of all correlation values. Most genes should cluster around 0 (no relationship), 
+but genes with a positive rho are potential amplification-driven targets like oncogenes, that will be analyzed later.
 
 ```{r}
 hist(cor_results$correlation, breaks = 50,
@@ -98,32 +93,34 @@ The distribution is slightly shifted to the right of 0, meaning more genes show 
 
 ### 2.3 Genes with negative correlation
 
-Check whether any genes show a negative sCNA-expression correlation, which could point to biologically interesting cases like epigenetic silencing of amplified regions or more complex regulatory effects.
+Now we need to check whether any genes show a negative sCNA-expression correlation, which could point to biologically interesting cases like epigenetic silencing of amplified regions or more complex regulatory effects. We looked at the genes with rho < -0.2 and significant p-value.
 
 ```{r}
-# genes with rho < -0.2 and significant p-value
 neg_cor <- cor_results[cor_results$correlation < -0.2 & cor_results$p_value < 0.05, ]
 neg_cor <- neg_cor[order(neg_cor$correlation), ]
 head(neg_cor, 10)
 ```
 
-There are genes with a notable negative correlation. The strongest case is LRRC31 (rho ~ -0.39), which is interesting because it also appeared in the top 20 most frequently amplified genes - yet its amplification does not increase expression, it actually correlates with lower expression. This likely reflects epigenetic silencing of the amplified region. CACNA2D3 is another interesting case: it is a known tumor suppressor gene in esophageal cancer that is often epigenetically silenced, so a negative sCNA-expression correlation could reflect complex regulatory mechanisms rather than a straightforward copy number effect. Overall though, the negative correlations are weaker than the positive ones and require careful biological interpretation.
+There are genes with a notable negative correlation. The strongest case is LRRC31 (rho ~ -0.39), which is interesting because it also appeared in the top 20 most frequently amplified genes, 
+yet its amplification does not increase expression, it actually correlates with lower expression. This likely reflects epigenetic silencing of the amplified region. 
+CACNA2D3 is a known tumor suppressor gene in ESCA that is often epigenetically silenced, so a negative sCNA-expression correlation could reflect complex regulatory mechanisms.
+Overall, the negative correlations are weaker than the positive ones and are way harder to inetrpret.
 
 
 ## 3. Top 20 genes by amplification frequency
 
-Show which 20 genes are most frequently amplified across ESCA tumors and whether that amplification goes along with higher expression. Bar length = amplification frequency, color = Spearman rho. Dark red means the amplification drives expression, grey means it does not.
+The plot shows which 20 genes are most frequently amplified across ESCA tumors and whether that amplification goes along with higher expression.
+Bar length = amplification frequency, color = Spearman rho. Dark red means the amplification drives expression, grey means it does not.
 
 ```{r}
-# sort by amp_freq descending, take top 20, then re-sort ascending for horizontal bar chart
 top20_df <- plot_df[order(plot_df$amp_freq, decreasing = TRUE), ][1:20, ]
 top20_df <- top20_df[order(top20_df$amp_freq), ]
 top20_df$gene <- factor(top20_df$gene, levels = top20_df$gene)
 
 ggplot(top20_df, aes(x = amp_freq, y = gene, fill = correlation)) +
   geom_col() +
-  scale_fill_gradient2(low = "grey80", mid = "orange", high = "firebrick",
-                       midpoint = 0.35, name = "Spearman rho\n(sCNA vs. expression)") +
+  scale_fill_gradient2(low = "grey80", mid = "orange", high = "firebrick", 
+  midpoint = 0.35, name = "Spearman rho\n(sCNA vs. expression)") +
   scale_x_continuous(labels = function(x) paste0(round(x * 100), "%")) +
   labs(title = "Top 20 genes by amplification frequency",
        x = "Amplification frequency (fraction of tumors with GISTIC = +2)",
@@ -132,8 +129,7 @@ ggplot(top20_df, aes(x = amp_freq, y = gene, fill = correlation)) +
   theme(legend.position = "right")
 ```
 
-PPFIA1, FADD, and ANO1 have the highest amplification frequency (~36%) and are all dark red, meaning their amplification strongly correlates with higher expression. Interestingly, they share the exact same frequency, which suggests they are co-amplified as part of the same chromosomal region (11q13). CTTN and CCND1 follow closely with similarly high correlations. SHANK2 is frequently amplified but lighter in color - the copy number gain does not translate as strongly into higher expression. FGF3, FGF4 and FGF19 are in the same frequency range but also lighter, consistent with what we saw in the priority plot. LRRIQ4 and LRRC31 are grey - amplified but with no measurable expression effect.
-
+PPFIA1, FADD, and ANO1 have the highest amplification frequency (~36%) and are all dark red, meaning their amplification strongly correlates with higher expression. 
 
 Table of top 20 genes with their Spearman rho, sorted by correlation:
 ```{r}
@@ -146,10 +142,11 @@ rho_table
 
 ## 4. Scatter plot for individual genes
 
-Show the relationship between sCNA value and expression for individual top candidate genes. Each dot is one patient. The red regression line shows the overall trend - the steeper the line, the stronger the relationship. We show the three genes with the highest combination of amplification frequency and expression correlation from the bar chart above.
+The scatter plot shows the relationship between sCNA value and expression for individual top candidate genes. Each dot is one patient.
+The red regression line shows the correlation -> the steeper the line, the stronger the relationship. We show the three genes with the highest combination of amplification frequency and expression correlation from the bar chart above.
 
 ```{r}
-# function to plot sCNA vs. expression for any gene
+# first we established the function to plot sCNA vs. expression for any gene
 plot_gene_correlation <- function(gene_name) {
   gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == gene_name][1]
   
@@ -190,12 +187,17 @@ plot_gene_correlation("CTTN")
 plot_gene_correlation("CCND1")
 ```
 
-All three show a clear positive trend: patients with higher sCNA values also have higher expression. PPFIA1 (rho ~0.81) and CTTN (rho ~0.81) have the strongest correlations in the entire dataset. CCND1 (rho ~0.68) is a well-established ESCC driver gene and serves as a known reference. The fact that PPFIA1 and CTTN score even higher than CCND1 makes them interesting candidates worth investigating further.
+All three show a clear positive trend: patients with higher sCNA values also have higher expression. PPFIA1 (rho ~0.81) and CTTN (rho ~0.81) have the strongest correlations in the 
+entire dataset.
 
 
 ## 5. Violin plot - amplified vs. not amplified
 
-Directly compare expression levels between patients where a gene is amplified (GISTIC = +2) versus patients where it is not. Rather than using the top amplified and expressed genes from the analysis above, we selected the five genes most closely linked to our survival analysis — CDCA3, DBF4, NEK2, MMP3, and UBE2C — to test whether their amplification also leads to measurably higher expression. A Wilcoxon test is used to check whether the difference between the two groups is statistically significant.
+Using a violin plot we want to directly compare expression levels between patients where a gene is amplified 
+(GISTIC = +2) versus patients where it is not. Rather than using the top amplified and expressed genes from the 
+analysis above, we selected the five genes that could actually be relevant cancer drivers (we found these genes
+in the volcano pot showing different expression of tumor and normal tissue).
+To test whether their amplification also leads to measurably higher expression a Wilcoxon test is used to check whether the difference between the two groups is statistically significant.
 
 ```{r}
 candidate_genes <- c("CDCA3", "DBF4", "NEK2", "MMP3", "UBE2C")
@@ -209,22 +211,19 @@ violin_df <- do.call(rbind, lapply(candidate_genes, function(g) {
   expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
   thresh_matched <- thresh_vals[match(expr_barcodes, thresh_barcodes)]
   gruppe <- ifelse(thresh_matched == "2", "Amplified", "Non-amplified")
-  data.frame(gen = g, expression = as.numeric(expr_vals), gruppe = gruppe)
-})) |> na.omit()
+  data.frame(gen = g, expression = as.numeric(expr_vals), gruppe = gruppe)})) |> na.omit()
 
 pvals <- sapply(candidate_genes, function(g) {
   sub_df <- violin_df[violin_df$gen == g, ]
   wilcox.test(sub_df$expression[sub_df$gruppe == "Amplified"],
-              sub_df$expression[sub_df$gruppe == "Non-amplified"])$p.value
-})
+              sub_df$expression[sub_df$gruppe == "Non-amplified"])$p.value})
 
 gene_order <- candidate_genes[order(pvals)]
 violin_df$gen <- factor(violin_df$gen, levels = gene_order)
 pvals <- pvals[gene_order]
 
 pval_labels <- ifelse(pvals < 0.001, "p < 0.001",
-                ifelse(pvals < 0.01, paste0("p = ", round(pvals, 3)),
-                                     paste0("p = ", round(pvals, 2))))
+                ifelse(pvals < 0.01, paste0("p = ", round(pvals, 3)), paste0("p = ", round(pvals, 2))))
 
 label_df <- data.frame(
   gen = factor(gene_order, levels = gene_order),
