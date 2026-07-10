@@ -108,6 +108,7 @@ top_eac <- head(results[results$significant & results$log2fc < -1, ][
 # combine the genes we want to label
 top_labels <- rbind(top_escc, top_eac)
 
+library(ggplot2)
 ggplot(results, aes(x = log2fc, y = -log10(p_adj), color = significant)) +
   geom_point(size = 0.8) +
   geom_hline(yintercept = -log10(0.05), color = "blue", linetype = "dashed") +
@@ -179,48 +180,8 @@ p_bar / p_heatmap + plot_layout(heights = c(1, 40))
 # Summary: the two subtypes are clearly distinct from each other
 ```
 
-```{r}
-pca_df$TMB <- sample_summary$total[match(pca_df$short_ID, 
-              substr(sample_summary$Tumor_Sample_Barcode, 1, 12))]
 
-boxplot(TMB ~ subtype, data = pca_df,
-        col = c("orange", "darkgreen"),
-        main = "TMB by subtype",
-        xlab = "Subtype",
-        ylab = "Number of mutations")
 
-t.test(TMB ~ subtype, data = pca_df)
-
-pdf("TMB_by_subtype.pdf", width = 10, height = 6)
-
-boxplot(TMB ~ subtype, data = pca_df,
-        col = c("orange", "darkgreen"),
-        main = "TMB by subtype",
-        xlab = "Subtype",
-        ylab = "Number of mutations",
-        ylim = c(0, 350),
-        outline = FALSE)
-
-dev.off()
-
-#rdespite the clear transcriptomicj differences beteen ESCC and EAC, their overall mutational burden is not significantly different (p = 0.068). The differences between the subtypes are driven more by the type of mutations rather than the number of mutations.
-```
-
-```{r}
-#Next i want to see if the top DEG's from the volcano plot have a distinct mutation pattern
-
-top_degs50 <- head(results[order(results$p_adj), "gene_name"], 50)
-
-maf_topdeg <- maf_data[maf_data$Hugo_Symbol %in% top_degs50, ]
-
-maf_topdeg$subtype <- pca_df$subtype[match(substr(maf_topdeg$Tumor_Sample_Barcode, 1, 12), pca_df$short_ID)]
-
-mutation_counts <- table(maf_topdeg$Hugo_Symbol, maf_topdeg$subtype)
-mutation_counts
-
-#ok, point mutations aren't driving differences
-
-```
 
 
 

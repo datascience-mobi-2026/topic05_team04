@@ -501,16 +501,14 @@ This is the same test as above, but now we only look at the 20 genes from Konsti
 
 If a dot is on the blue (right) side, the gene is more mutated in ESCC. If it's on the red (left) side, it's more mutated in AC. Faded dots with no stars are not significantly different between subtypes.
 
-```{r fig.width=8, fig.height=7}
+```{r fig.width=10, fig.height=6}
 # run Fisher's exact test for each of Konsti's top 20 genes
 fisher_results <- data.frame()
-
 for (g in top20) {
   mutated <- unique(maf_filtered$patient_12[maf_filtered$Hugo_Symbol == g])
   a <- sum(escc_pts %in% mutated)
   b <- sum(ac_pts %in% mutated)
   ft <- fisher.test(matrix(c(a, b, n_escc - a, n_ac - b), nrow = 2))
-
   fisher_results <- rbind(fisher_results, data.frame(
     Gene    = g,
     log2OR  = log2(ft$estimate),
@@ -519,38 +517,34 @@ for (g in top20) {
     p_value = ft$p.value
   ))
 }
-
 # correct for multiple testing
 fisher_results$p_adj <- p.adjust(fisher_results$p_value, method = "BH")
 fisher_results$significant <- fisher_results$p_adj < 0.05
-
 # which subtype is each gene enriched in?
-fisher_results$enriched_in <- ifelse(fisher_results$log2OR > 0, "ESCC", "AC")
-
+fisher_results$enriched_in <- ifelse(fisher_results$log2OR > 0, "ESCC", "EAC")
 # order genes by odds ratio
 fisher_results <- fisher_results[order(fisher_results$log2OR), ]
 fisher_results$Gene <- factor(fisher_results$Gene, levels = fisher_results$Gene)
-
 # cap extreme values so dots and bars fit on the plot
 # (NOTCH3 and ERBB2 have huge odds ratios because one subtype has almost zero mutations)
 fisher_results$log2OR_plot <- pmax(pmin(fisher_results$log2OR, 7.5), -7.5)
-
 ggplot(fisher_results, aes(y = Gene, x = log2OR_plot, color = enriched_in)) +
   geom_vline(xintercept = 0, color = "grey50") +
   geom_errorbarh(aes(xmin = pmax(CI_lo, -8), xmax = pmin(CI_hi, 8)),
                  height = 0.3, alpha = 0.4) +
   geom_point(aes(size = significant, alpha = significant)) +
-  scale_color_manual(values = c("ESCC" = "steelblue", "AC" = "firebrick"),
+  scale_color_manual(values = c("ESCC" = "darkgreen", "EAC" = "orange"),
                      name = "Enriched in") +
   scale_size_manual(values = c("TRUE" = 4.5, "FALSE" = 2.5), guide = "none") +
   scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.35), guide = "none") +
   scale_x_continuous(limits = c(-8, 8), breaks = seq(-8, 8, by = 2)) +
-  labs(x = "log2 odds ratio (ESCC vs AC)", y = NULL,
-       title = "Subtype Enrichment of SP1 Driver Mutations",
+  labs(x = "log2 odds ratio (ESCC vs EAC)", y = NULL,
+       title = "Subtype Enrichment of Oncoprint Driver Mutations",
        subtitle = "Big dots = significant (BH p < 0.05), faded = not significant") +
-  theme_bw(base_size = 13) +
+  theme_bw(base_size = 20) +
   theme(panel.grid.major.y = element_blank(),
-        legend.position = "bottom")
+        legend.position = "bottom",
+        plot.margin = margin(5, 5, 5, 5))
 ```
 
 NFE2L2 and NOTCH3 are significantly ESCC-enriched. ERBB2, CDKN2A, SPTA1, and ARID1A are significantly AC-enriched.

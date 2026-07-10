@@ -6,6 +6,7 @@ date: "2026-05-17"
 
 Read MAF data file and save it under maf_data. Representation of the first few rows/columns of the dataframe as a brief overview. 
 ```{r}
+top20_mutationfrequency <- c("TP53", "NFE2L2", "PIK3CA", "ARID1A", "NOTCH1", "CDKN2A", "SMAD4", "KMT2D", "ERBB2", "SMARCA4", "NOTCH3", "FAT3", "FAT4", "EP300", "CDH11", "KMT2C", "ERBB4", "ASXL3", "PRKDC", "SPTA1")
 library(maftools)
 maf_data <- readRDS("maf_data.rds")
 library(DT)
