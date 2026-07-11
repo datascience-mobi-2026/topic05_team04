@@ -1605,7 +1605,7 @@ Except for 4 patients, the samples show a significantly higher expression of CD8
 
 ## 3.5 Matching Expression Data and sCNAs
 
-We now know which genes are most commonly overexpressed in tumor samples comapred to healthy samples, but we are also interested in finding out why and how overexpression takes place. It is likely that in many cases, amplification of genes can result in higer expression levels, but other mechanisms such as transcriptional activation certainly also play a role. we therefore want to find out the extent to which copy number status and expression correlates in our samples, since this might give us insight into genotype-phenotype correlations as well as the etiology of the cancer.
+We now know which genes are most commonly overexpressed in tumor samples compared to healthy samples, but we are also interested in finding out why and how overexpression takes place. It is likely that in many cases, amplification of genes can result in higer expression levels, but other mechanisms such as transcriptional activation certainly also play a role. We therefore want to find out the extent to which copy number status and expression correlates in our samples, since this might give us insight into genotype-phenotype correlations as well as the etiology of the cancer.
 
 ### 3.5.1 Correlation histogram
 First, we want to examine the general distribution of correlation values between copy number status and expression (Spearman), and plot it into a histogram.
@@ -1625,7 +1625,6 @@ cat("Protein-coding genes:", nrow(tpm_tumor_coding), "\n")
 ```
 
 For each gene present in both the GISTIC and the expression data, calculate how well the copy number change predicts expression level. Spearman correlation is used because it is robust to outliers and does not assume normality. A high positive rho means that patients with more copies of a gene also express it more strongly.
-
 ```{r}
 # find genes present in both datasets
 gene_symbols_common <- intersect(gistic_allbygene$Gene.Symbol, rowData(data_se)$gene_name)
@@ -2928,8 +2927,7 @@ chr_lengths <- c("1" = 248956422, "2" = 242193529, "3" = 198295559, "4" = 190214
 
 gene_data <- data.frame(
   hgnc_symbol = gistic_thresholdedbygene$Gene.Symbol,
-  cytoband    = gistic_thresholdedbygene$Cytoband
-)
+  cytoband    = gistic_thresholdedbygene$Cytoband)
 gene_data$chromosome_name <- sub("^([0-9XY]+).*", "\\1", gene_data$cytoband)
 gene_data <- gene_data[gene_data$chromosome_name %in% chr_order, ]
 gene_data <- gene_data[order(match(gene_data$chromosome_name, chr_order), gene_data$cytoband), ]
@@ -2937,24 +2935,21 @@ gene_data <- gene_data[order(match(gene_data$chromosome_name, chr_order), gene_d
 gene_data$start_position <- unlist(lapply(chr_order, function(c) {
   idx <- which(gene_data$chromosome_name == c)
   if (length(idx) == 0) return(numeric(0))
-  (seq_along(idx) / length(idx)) * chr_lengths[c]
-}))
+  (seq_along(idx) / length(idx)) * chr_lengths[c]}))
 
 chr_sizes <- chr_lengths[chr_order]
 chr_leftend <- c(0, cumsum(as.numeric(chr_sizes[-length(chr_sizes)])))
 names(chr_leftend) <- chr_order
 
 scna_results <- sapply(gene_data$hgnc_symbol, function(g) {
-  tryCatch(km_scna_logrank(g), error = function(e) c(p = NA_real_, direction = NA_real_))
-})
+  tryCatch(km_scna_logrank(g), error = function(e) c(p = NA_real_, direction = NA_real_))})
 
 results_genome <- data.frame(
   gene      = gene_data$hgnc_symbol,
   chr       = gene_data$chromosome_name,
   position  = gene_data$start_position,
   p_value   = scna_results["p", ],
-  direction = scna_results["direction", ]
-)
+  direction = scna_results["direction", ])
 results_genome <- results_genome[!is.na(results_genome$p_value), ]
 results_genome$genome_pos <- results_genome$position + chr_leftend[results_genome$chr]
 results_genome$color_group <- ifelse(
