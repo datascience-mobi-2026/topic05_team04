@@ -19,7 +19,7 @@ dim(tpm_escc)
 dim(tpm_eac)
 ```
 
-### Fold change and t-tests
+### 4.2.1 Fold change and t-tests
 
 Calculating the log2 fold change per gene, so how much more or less each gene is expressed in ESCC vs EAC. Adding 1 to avoid log of zero. Positive means higher in ESCC, negative means higher in EAC.
 
@@ -48,7 +48,7 @@ How many genes are actually significantly different between ESCC and EAC?
 ```{r}
 sum(p_adj < 0.05, na.rm = TRUE)
 ```
-### Building the results table
+### 4.2.2 Building the results table
 
 Putting log2fc and p-values into one dataframe, dropping the genes where the t-test couldn't run. A gene counts as significant if adjusted p < 0.05 AND fold change more than 2x (log2fc > 1).
 ```{r}
@@ -86,7 +86,7 @@ head(results[order(-results$log2fc), c("gene_name", "log2fc", "p_adj")], 10)
 ```
 
 
-### Volcano Plot
+###4.2.3 Volcano Plot
 
 We take the top 50 DEGs by adjusted p-value and the top 10 on each side to label. We plot log2 fold change against significance, with the significant genes in red.
 ```{r}
@@ -116,8 +116,8 @@ ggplot(results, aes(x = log2fc, y = -log10(p_adj), color = significant)) +
 
 ```
 
-### Heatmap of top 50 DEGs
-
+### 4.2.4 Heatmap of top 50 DEGs
+We reshape the expression matrix of the top 50 DEGs into long format so every row is one gene in one patient, which is what ggplot needs. Then we z-score each gene across all patients, so for every gene we subtract its mean and divide by its standard deviation. This puts all genes on the same scale and makes the colour show whether a patient is high or low relative to that gene, instead of the absolute expression level (otherwise a few highly expressed genes would wash out everything else). We order the patients by subtype, ESCC block first then EAC, and reverse the gene order so the most significant ones sit at the top. On top of the heatmap we add a thin coloured bar that marks each patient's subtype (darkgreen for ESCC, orange for EAC). Finally we stack the bar and the heatmap together with patchwork and save the whole thing as a png.
 
 ```{r}
 library(patchwork)
