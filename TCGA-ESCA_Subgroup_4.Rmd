@@ -1925,7 +1925,7 @@ ggsave(
 
 We set up the objects used here: a patient-level barcode trimmed to 12 characters, the ESCC and AC patient lists with their sizes, and the 20 most frequently mutated genes.
 
-```{r setup, message=FALSE, warning=FALSE}
+```{r}
 library(ggplot2)
 
 maf_filtered$patient_12 <- substr(maf_filtered$Tumor_Sample_Barcode, 1, 12)
@@ -1993,10 +1993,6 @@ NFE2L2, NOTCH1 and NOTCH3 are significantly ESCC-enriched. ERBB2, CDKN2A, SPTA1,
 
 ##4.4 Matching copy number status and expression
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
-```
-
 ```{r}
 library(ggplot2)
 library(SummarizedExperiment)
@@ -2005,12 +2001,6 @@ library(SummarizedExperiment)
 ### 4.4.1 Loading data
 
 Goal: Load the gene expression data (data_se) and the GISTIC sCNA data for ESCA (Esophageal Carcinoma, TCGA) from the Firehose database. The ESCA dataset contains both ESCC (squamous cell carcinoma) and EAC (adenocarcinoma) samples. Then subset to tumor samples and protein-coding genes only, because we only want to look at actual tumor tissue and genes that are actually translated into proteins.
-
-```{r}
-data_se <- readRDS("data_se.rds")
-gistic_allbygene <- readRDS("gistic_allbygene.rds")
-gistic_thresholdedbygene <- readRDS("gistic_thresholdedbygene.rds")
-```
 
 ```{r}
 # filter to tumor samples only
@@ -2043,10 +2033,11 @@ cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
   gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == g][1]
   if (is.na(gene_id) || !gene_id %in% rownames(tpm_tumor_coding)) return(NULL)
   
-  scna_vals <- as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == g, -1])
+  scna_vals <- suppressWarnings(
+  as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == g, -1]))
   scna_barcodes <- substr(gsub("\\.", "-", colnames(gistic_allbygene)[-1]), 1, 12)
   
-  expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_vals <- suppressWarnings(log2(as.numeric(tpm_tumor_coding[gene_id, ]) + 1))
   expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
   
   # match patients by their 12-character TCGA barcode
@@ -2056,7 +2047,7 @@ cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
   if (sum(!is.na(scna_matched)) < 10) return(NULL)
   
   cor_test <- tryCatch(
-    cor.test(scna_matched, as.numeric(expr_vals), method = "spearman", exact = FALSE),
+    suppressWarnings(cor.test(scna_matched, as.numeric(expr_vals), method = "spearman", exact = FALSE)),
     error = function(e) NULL
   )
   if (is.null(cor_test)) return(NULL)
@@ -2173,8 +2164,6 @@ rho_table
 
 
 ### 4.4.5 PLOT 3: Scatter plot for individual genes
-
-
 Goal: Show the relationship between sCNA value and expression for individual top candidate genes. Each dot is one patient. The red regression line shows the overall trend - the steeper the line, the stronger the relationship. We show the three genes with the highest combination of amplification frequency and expression correlation from the bar chart above.
 
 ```{r}
@@ -2504,7 +2493,7 @@ Test function using cancer stage as a parameter:
 ```{r}
 low_stage <- which(tumor_metadata$`paper_Pathologic stage` %in% c("Ia", "IA", "IB", "IIa", "IIA", "IIb", "IIB"))
 high_stage <- which(tumor_metadata$`paper_Pathologic stage` %in% c("iIIA", "IIIA", "IIIb", "IIIB", "IIIc", "IIIC", "IV"))
-km_group(low_stage, high_stage, "Cacncer Stage", "Low (I-II)", "High (III+)") 
+km_group(low_stage, high_stage, "Cancer Stage", "Low (I-II)", "High (III+)") 
 ```
 
 As expected, patients with a progressed stage have a significantly worse survival prognosis compared to patients in early stage.
