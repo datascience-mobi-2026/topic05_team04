@@ -2,11 +2,10 @@
 title: "4.2Overview"
 output: html_document
 ---
+## 4.2 Highlighting DEG's
 
+We split the TPM matrix into ESCC and EAC patients separately, matching the barcodes to the subtype info from the PCA.
 ```{r}
-# first i need to split my TPM matrix into ESCC and EAC patients separately
-# i can do this by matching the barcodes to the subtype info i already have in pca_df
-
 escc_barcodes <- matched_tpm_cols[substr(matched_tpm_cols, 1, 12) %in% 
                  pca_df$short_ID[pca_df$subtype == "ESCC"]]
 
@@ -16,96 +15,89 @@ eac_barcodes <- matched_tpm_cols[substr(matched_tpm_cols, 1, 12) %in%
 tpm_escc <- tpm_filtered[, escc_barcodes]
 tpm_eac <- tpm_filtered[, eac_barcodes]
 
-# checking dimensions to make sure it worked
-dim(tpm_escc) # should be 60660 x 89
-dim(tpm_eac)  # should be 60660 x 54
+dim(tpm_escc)
+dim(tpm_eac)
 ```
 
-```{r}
-# now i need to calculate the log2 fold change for each gene
-# this tells me how much more or less each gene is expressed in ESCC vs EAC
-# adding 1 to avoid taking log of zero
+### Fold change and t-tests
 
+Calculating the log2 fold change per gene, so how much more or less each gene is expressed in ESCC vs EAC. Adding 1 to avoid log of zero. Positive means higher in ESCC, negative means higher in EAC.
+
+```{r}
 mean_escc <- rowMeans(tpm_escc + 1)
 mean_eac <- rowMeans(tpm_eac + 1)
 
 log2fc <- log2(mean_escc / mean_eac)
-# positive = higher in ESCC, negative = higher in EAC
 summary(log2fc)
 ```
 
-```{r}
-# now running a t-test for every single gene to see if the difference is significant
-# 60000 genes
+Now running a t-test for every gene to see if the difference is significant. That's ~60,000 tests, so we correct for multiple testing with Benjamini-Hochberg to avoid too many false positives.
 
+```{r}
 p_values <- apply(tpm_filtered, 1, function(gene_expr) {
   escc_expr <- gene_expr[escc_barcodes]
   eac_expr <- gene_expr[eac_barcodes]
-  t.test(escc_expr, eac_expr)$p.value
-})
+  t.test(escc_expr, eac_expr)$p.value })
 
-# with 60000 tests we need to correct for multiple testing otherwise we get too many false positives
-# using benjamini-hochberg correction
 p_adj <- p.adjust(p_values, method = "BH")
 summary(p_adj)
 ```
 
-```{r}
-# how many genes are actually significantly different between ESCC and EAC?
-sum(p_adj < 0.05, na.rm = TRUE)
-```
+How many genes are actually significantly different between ESCC and EAC?
 
 ```{r}
-# putting log2fc and p-values together in one dataframe
+sum(p_adj < 0.05, na.rm = TRUE)
+```
+### Building the results table
+
+Putting log2fc and p-values into one dataframe, dropping the genes where the t-test couldn't run. A gene counts as significant if adjusted p < 0.05 AND fold change more than 2x (log2fc > 1).
+```{r}
 results <- data.frame(
   gene = rownames(tpm_filtered),
   log2fc = log2fc,
-  p_adj = p_adj
-)
+  p_adj = p_adj)
 
-# removing genes where t-test couldnt run
 results <- results[!is.na(results$p_adj), ]
 
-# a gene is "significant" if it has adjusted p < 0.05 AND fold change > 2x (log2fc > 1)
 results$significant <- ifelse(results$p_adj < 0.05 & abs(results$log2fc) > 1, TRUE, FALSE)
 
-# how many significant genes total
 table(results$significant)
 ```
 
+Converting the ensembl IDs to actual gene names and looking at the top 10 most significant genes overall.
 ```{r}
-# converting ensembl IDs to actual gene names
 library(SummarizedExperiment)
 gene_info <- rowData(data_se)
 results$gene_name <- gene_info$gene_name[match(results$gene, gene_info$gene_id)]
 
-# top 10 most significant genes overall
 head(results[order(results$p_adj), c("gene_name", "log2fc", "p_adj")], 10)
 ```
 
+Top 10 genes most highly expressed in EAC (most negative log2fc).
+
 ```{r}
-# top 10 genes most highly expressed in EAC (most negative log2fc)
 head(results[order(results$log2fc), c("gene_name", "log2fc", "p_adj")], 10)
 ```
 
+Top 10 genes most highly expressed in ESCC (most positive log2fc).
+
 ```{r}
-# top 10 genes most highly expressed in ESCC (most positive log2fc)
 head(results[order(-results$log2fc), c("gene_name", "log2fc", "p_adj")], 10)
 ```
 
+
+### Volcano Plot
+
+We take the top 50 DEGs by adjusted p-value and the top 10 on each side to label. We plot log2 fold change against significance, with the significant genes in red.
 ```{r}
-# top 50 most significant DEGs (by adjusted p-value), used for the heatmap
 top_genes <- head(results[order(results$p_adj), "gene"], 50)
 
-# top 10 most significant genes on ESCC side (positive fold change)
 top_escc <- head(results[results$significant & results$log2fc > 1, ][
   order(results[results$significant & results$log2fc > 1, ]$p_adj), ], 10)
 
-# top 10 most significant genes on EAC side (negative fold change)
 top_eac <- head(results[results$significant & results$log2fc < -1, ][
   order(results[results$significant & results$log2fc < -1, ]$p_adj), ], 10)
 
-# combine the genes we want to label
 top_labels <- rbind(top_escc, top_eac)
 
 library(ggplot2)
@@ -122,40 +114,37 @@ ggplot(results, aes(x = log2fc, y = -log10(p_adj), color = significant)) +
        title = "Volcano plot: ESCC vs EAC") +
   theme_bw(base_size = 14)
 
-# What to do next? I'm gonna tak the egens that are most differently expressed and then see in the sCNA file to see if they're very mutated as well, then i can maybe connect the utation with the fact that they're most differently expressed
-# I'll do it after the heatmap
-
-#I'll do it after the heatmap
-
 ```
 
-
+### Heatmap of top 50 DEGs
 
 
 ```{r}
 library(patchwork)
 
-# heatmap of top 50 DEGs, ESCC patients first then EAC
+# build matrix + reshape to long for poster
+heatmap_matrix <- log2(tpm_filtered[top_genes, c(escc_barcodes, eac_barcodes)] + 1)
+rownames(heatmap_matrix) <- results$gene_name[match(top_genes, results$gene)]
+
 heatmap_long <- as.data.frame(as.table(as.matrix(heatmap_matrix)))
 colnames(heatmap_long) <- c("gene", "patient", "expression")
 
-# z-score per gene (row scaling), same as scale="row" in base heatmap()
+# z-score per gene
 heatmap_long$zscore <- ave(heatmap_long$expression, heatmap_long$gene,
                             FUN = function(x) (x - mean(x)) / sd(x))
 
-# keep patients in original order (ESCC block first, then EAC)
+# ordering
 patient_order <- c(escc_barcodes, eac_barcodes)
 heatmap_long$patient <- factor(heatmap_long$patient, levels = patient_order)
 heatmap_long$gene <- factor(heatmap_long$gene, levels = rev(rownames(heatmap_matrix)))
 
-# subtype label per patient, for the colored bar on top
 subtype_bar <- data.frame(
   patient = factor(patient_order, levels = patient_order),
   subtype = factor(ifelse(patient_order %in% escc_barcodes, "ESCC", "EAC"),
                     levels = c("ESCC", "EAC"))
 )
 
-# top bar: just colored tiles showing subtype
+# top bar
 p_bar <- ggplot(subtype_bar, aes(x = patient, y = 1, fill = subtype)) +
   geom_tile() +
   scale_fill_manual(values = c("ESCC" = "darkgreen", "EAC" = "orange"), name = "Subtype") +
@@ -172,10 +161,11 @@ p_heatmap <- ggplot(heatmap_long, aes(x = patient, y = gene, fill = zscore)) +
   theme(axis.text.x = element_blank(),
         axis.ticks.x = element_blank(),
         legend.text = element_text(size = 18),
-        axis.text.y = element_text(size = 22, face = "bold"),
+        axis.text.y = element_text(size = 20, face = "bold"),
         panel.grid = element_blank(),
         plot.title = element_text(face = "bold", hjust = 0.5, size = 24))
 
+# stack + save
 final_plot <- p_bar / p_heatmap +
   plot_layout(heights = c(1, 40)) +
   plot_annotation(
@@ -188,14 +178,13 @@ final_plot <- p_bar / p_heatmap +
       )
     )
   )
-
 final_plot
 
 ggsave(
   filename = "heatmap_top50_DEGs.png",
   plot = final_plot,
   width = 12,
-  height = 15,
+  height = 28,
   units = "in"
 )
 ```
