@@ -20,6 +20,7 @@ library(ggplot2)
 ### 1.1 Classify sample type
 
 First we want to extract the sample type code from the TCGA Sample ID and assign each segment a label (Tumor, Normal_blood, Normal_tissue etc.) so we can later filter and compare groups.
+
 ```{r}
 # strsplit splits each sample name at "-" into a vector of parts
 # sapply applies a function to each element of a list
@@ -94,7 +95,6 @@ for (i in seq_len(nrow(patients))) {
 
 instability_summary <- patients
 
-# how many samples per group?
 table(instability_summary$sample_type)
 ```
 
@@ -102,7 +102,7 @@ table(instability_summary$sample_type)
 
 ## 2. Genomic instability per patient
 
-We want to visualize genomic instability per tumor patient as a stacked bar chart showing the proportion of gains and losses, sorted by total Fraction Genome Altered. The resulting patient ranking may serve as a basis for further survival analysis by stratifying patients into high and low instability groups.
+We want to visualize genomic instability per tumor patient as a stacke serves as a basis for further survival analysis by stratifying patients into high and low instability groups.
 
 ```{r}
 # choose only tumor samples
@@ -129,7 +129,6 @@ for (i in seq_len(nrow(tumor_instability))) {
 # restore factor order for Sample
 tumor_long$Sample <- factor(tumor_long$Sample, levels = levels(tumor_instability$Sample))
 
-# plot
 ggplot(tumor_long, aes(x = Sample, y = pct, fill = cnv_type)) +
   geom_col(position = "stack") +
   scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue")) +
@@ -154,13 +153,8 @@ chr_lengths <- data.frame(Chromosome = c(as.character(1:22), "X"),
   chr_length = c(248956422, 242193529, 198295559, 190214555, 181538259, 170805979, 159345973, 145138636, 138394717, 133797422, 135086622, 133275309, 114364328, 107043718, 101991189, 90338345,  83257441,  80373285,  58617616,  64444167, 46709983,  50818468,  156040895))
 
 # offset = where each chromosome starts on the x-axis
-# cumsum adds up lengths cumulatively: chr1 starts at 0, chr2 at 248956422,...
 chr_lengths$offset <- c(0, cumsum(chr_lengths$chr_length[-nrow(chr_lengths)]))
-
-# middle of each chromosome for x-axis labels
 chr_lengths$mid <- chr_lengths$offset + chr_lengths$chr_length / 2
-
-# total number of tumor patients
 tumor_segments <- cnv_filtered[cnv_filtered$sample_type == "Tumor", ]
 n_tumors <- length(unique(tumor_segments$Sample))
 
@@ -171,12 +165,9 @@ tumor_segments$cnv_type <- ifelse(tumor_segments$Segment_Mean >  0.2, "Gain",
 # keep only gains and losses, remove neutral segments
 tumor_segments <- tumor_segments[tumor_segments$cnv_type != "Neutral", ]
 
-# add chromosome offset
-# match() finds the position of each Chromosome in chr_lengths
 tumor_segments$offset <- chr_lengths$offset[match(tumor_segments$Chromosome, chr_lengths$Chromosome)]
 
 # assign each segment to a 1MB bin -> otherwise the plot would be useless because the CNVs do not all start at the exact same region
-# floor() rounds down to nearest bin start
 bin_size <- 1e6
 tumor_segments$bin <- floor((tumor_segments$Start + tumor_segments$offset) / bin_size) * bin_size
 
@@ -193,31 +184,19 @@ for (i in seq_len(nrow(bins))) {
 # losses plotted below zero, gains above zero
 bins$freq_plot <- ifelse(bins$cnv_type == "Loss", -bins$freq, bins$freq)
 
-# dynamic y-axis limit
 y_max <- max(abs(bins$freq_plot)) * 1.1
-
-<<<<<<< HEAD
-# dynamic y-axis limit: tight, only 2% padding
 y_max <- max(abs(bins$freq_plot)) * 1.02
 
-# plot 
-=======
-```
-
-```{r}
->>>>>>> b94268698f629a03360bb72ca5003d7ff69081db
 ggplot(bins, aes(x = bin, y = freq_plot, fill = cnv_type)) +
   geom_col(width = bin_size) +
   geom_hline(yintercept = 0, color = "black", linewidth = 0.4) +
-<<<<<<< HEAD
-  # vertical dashed lines at chromosome boundaries
   geom_vline(xintercept = chr_lengths$offset, color = "grey60", linewidth = 0.3, linetype = "dashed") +
   scale_fill_manual(values = c("Gain" = "firebrick", "Loss" = "steelblue"), name = "CNV Type") +
-  # x-axis: chromosome names at midpoints
+
   scale_x_continuous(breaks = chr_lengths$mid,
                      labels = chr_lengths$Chromosome,
                      expand = c(0, 0)) +
-  # y-axis: show absolute % values (no negative signs)
+
   scale_y_continuous(labels = function(x) paste0(abs(round(x * 100)), "%"),
                      limits = c(-y_max, y_max),
                      expand = c(0, 0)) +
@@ -236,88 +215,16 @@ ggplot(bins, aes(x = bin, y = freq_plot, fill = cnv_type)) +
        subtitle = paste0("n = ", n_tumors, " tumors | Gains (red) / Losses (blue)"),
        x = "Chromosome",
        y = "Frequency")
-=======
-  geom_vline(
-    xintercept = chr_lengths$offset,
-    color = "grey60",
-    linewidth = 0.3,
-    linetype = "dashed"
-  ) +
-  scale_fill_manual(
-    values = c("Gain" = "firebrick3", "Loss" = "steelblue4"),
-    name = "CNV Type"
-  ) +
-  scale_x_continuous(
-    breaks = chr_lengths$mid,
-    labels = chr_lengths$Chromosome,
-    expand = c(0, 0)
-  ) +
-  scale_y_continuous(
-    labels = function(x) paste0(abs(round(x * 100)), "%"),
-    limits = c(-y_max, y_max)
-  ) +
-  labs(
-    title = "Genome-wide CNV Frequency Plot – Tumor samples",
-    subtitle = paste0("n = ", n_tumors, " tumors | Gains (red) / Losses (blue)"),
-    x = "Chromosome",
-    y = "Frequency"
-  ) +
-  theme_minimal(base_size = 20) +
-  theme(
-    plot.title = element_text(
-      hjust = 0.5,
-      face = "bold",
-      size = 30
-    ),
-    plot.subtitle = element_text(
-      hjust = 0.5,
-      size = 18,
-      color = "grey20"
-    ),
-    axis.title = element_text(
-      size = 22,
-      face = "bold"
-    ),
-    axis.text.x = element_text(
-      size = 18,
-      color = "black"
-    ),
-    axis.text.y = element_text(
-      size = 18,
-      color = "black"
-    ),
-    panel.grid.minor = element_blank(),
-    panel.grid.major.x = element_blank(),
-    legend.position = "top",
-    legend.direction = "horizontal",
-    legend.title = element_text(
-      size = 18,
-      face = "bold"
-    ),
-    legend.text = element_text(
-      size = 16
-    ),
-    legend.box = "horizontal"
-  )
-ggsave(
-  "frequency_plot.png",
-  width = 20,
-  height = 6,
-  dpi = 600,
-  bg = "white"
-)
->>>>>>> b94268698f629a03360bb72ca5003d7ff69081db
 ```
-
 ## 4. Top 20 Chromothripsis Candidates
 
 
 To identify potential chromothripsis candidates, we look for chromosomes with an unusually high number of strong segment switches — rapid oscillations between copy-number states that are a hallmark of chromothripsis. For each tumor sample and chromosome, we count the number of consecutive segment pairs where the absolute difference in segment mean exceeds 0.5, which we define as a "strong switch". Chromosomes with more than 15 segments are retained to ensure sufficient data density, and the top 20 sample–chromosome combinations ranked by switch count are visualized below.
 
-It is important to note that this analysis can only provide an initial hint towards possible chromothripsis candidates. The high number of segment switches is consistent with chromothripsis, but it is not conclusive on its own — similar patterns can arise from other mutational processes such as breakage–fusion–bridge cycles or whole-genome doubling followed by extensive loss of heterozygosity. A definitive assessment of chromothripsis would require a much more comprehensive analysis, including validation of the characteristic copy-number states, assessment of loss of heterozygosity patterns, structural variant analysis to confirm the clustering of rearrangements on a single chromosome, and ideally orthogonal sequencing-based evidence.
+It is important to note that this analysis can only provide an initial hint towards possible chromothripsis candidates. The high number of segment switches is consistent with chromothripsis, but it is not conclusive on its own, because similar patterns can arise from other mutational processes such as *breakage–fusion–bridge* cycles or *whole-genome doubling* followed by extensive loss of heterozygosity.
+A definitive assessment of chromothripsis would require a much more comprehensive analysis, including validation of the characteristic copy-number states, assessment of loss of heterozygosity patterns, structural variant analysis to confirm the clustering of rearrangements on a single chromosome, and ideally orthogonal sequencing-based evidence.
 
 ```{r}
-
 # keep only tumor segments
 tumor_segments <- cnv_filtered[cnv_filtered$sample_type == "Tumor", ]
 
@@ -331,35 +238,23 @@ sample_chr$n_switches <- NA
 for (i in seq_len(nrow(sample_chr))) {
   
   # get all segments for this sample + chromosome combination
-  rows <- tumor_segments[tumor_segments$Sample     == sample_chr$Sample[i] & tumor_segments$Chromosome == sample_chr$Chromosome[i], ]
-  
-  # total number of segments on this chromosome
+  rows <- tumor_segments[tumor_segments$Sample == sample_chr$Sample[i] & tumor_segments$Chromosome == sample_chr$Chromosome[i], ]
   sample_chr$n_segments[i] <- nrow(rows)
-  
-  # sort by position so diff() compares neighboring segments
   rows <- rows[order(rows$Start), ]
   
-  # diff() calculates difference between consecutive Segment_Mean values
-  # abs() makes all values positive
-  # sum(... > 0.5) counts how many differences are larger than 0.5
+  # calculate difference between consecutive Segment_Mean values + make all values positive + count how many differences are larger than 0.5
   sample_chr$n_switches[i] <- sum(abs(diff(rows$Segment_Mean)) > 0.5)}
 
-# keep only chromosomes with more than 15 segments (enough data)
+# keep only chromosomes with more than 15 segments (so the results can be reliable)
 chromothripsis_candidates <- sample_chr[sample_chr$n_segments > 15, ]
 
 # sort descending by n_switches
 chromothripsis_candidates <- chromothripsis_candidates[order(chromothripsis_candidates$n_switches, decreasing = TRUE), ]
 
-# keep only top 20
 top20 <- chromothripsis_candidates[1:20, ]
-
-# create label: Sample name + chromosome
 top20$label <- paste(top20$Sample, "Chr", top20$Chromosome)
-
-# set factor order so ggplot respects the ranking
 top20$label <- factor(top20$label, levels = top20$label[order(top20$n_switches)])
 
-# plot
 ggplot(top20, aes(x = label, y = n_switches, fill = Chromosome)) +
   geom_col() +
   coord_flip() +
