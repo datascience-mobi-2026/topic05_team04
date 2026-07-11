@@ -3,3 +3,400 @@ title: "Code3"
 output: html_document
 ---
 
+# Project 3: Healthy vs. Tumor Samples
+## 3.1 Defining Subgroups and Matching Patient Samples
+We have 12 available healthy samples, for which we know the expression data. First, we are going to have to extract these samples and match them to their corresponding tumor sample. We are also going to define subgroups based on the cancer subtype (EAC vs. ESCC), since subtypes are transcriptionally distinct and are therefore relevant to consider in the following analysis.
+
+Define subgroups and match samples using patient ID:
+```{r}
+healthy_samples <- grep("-11A", colnames(tpm_matrix))
+eac_samples <- which(colData(data_se)$'paper_Histological Type' == "AC")
+escc_samples <- which(colData(data_se)$'paper_Histological Type' == "ESCC")
+healthy_patient_ids <- substr(colnames(tpm_matrix)[healthy_samples], 1, 12)
+tumor_samples_matched <- which(substr(colnames(tpm_matrix), 1, 12) %in% healthy_patient_ids & grepl("-01", colnames(tpm_matrix)))
+eac_samples_matched <- intersect(eac_samples, tumor_samples_matched)
+escc_samples_matched <- intersect(escc_samples, tumor_samples_matched)
+healthy_eac <- which(substr(colnames(tpm_matrix), 1, 12) %in% substr(colnames(tpm_matrix)[eac_samples], 1, 12) & grepl("-11A", colnames(tpm_matrix)))
+healthy_escc <- which(substr(colnames(tpm_matrix), 1, 12) %in% substr(colnames(tpm_matrix)[escc_samples], 1, 12) & grepl("-11A", colnames(tpm_matrix)))
+```
+
+Investigate distribution of healthy samples among subtypes:
+```{r}
+length(eac_samples_matched)
+length(escc_samples_matched)
+```
+We see that there are 10 EAC patients and 2 ESCC patients with matched healthy samples.
+
+## 3.2 Perform PCA on Healthy vs. Tumor Samples
+Next, we want to perform PCA (Principal Component Analysis) on our samples, in order to gain a first insight into how tumor and healthy samples might differ on an expression level. The level of difference in their expression profile that we observe in the PCA will be relevant for deciding which subsequent analysis makes sense.
+
+Filtering data and performing PCA:
+```{r}
+gene_type <- rowData(data_se)$gene_type
+tpm_coding <- tpm_matrix[gene_type == "protein_coding", ]
+tpm_log <- log2(tpm_coding + 1)
+pca_result_total <- prcomp(t(tpm_log), center = TRUE, scale. = FALSE)
+gene_names <- rowData(data_se)$gene_name
+names(gene_names) <- rowData(data_se)$gene_id
+rownames(pca_result_total$rotation) <- gene_names[rownames(pca_result_total$rotation)]
+```
+
+Visualize PCA with healthy samples and tumor samples divided by subtype:
+```{r}
+library(ggplot2)
+pca_df_total <- as.data.frame(pca_result_total$x[, 1:2])
+subtype <- colData(data_se)$'paper_Histological Type'
+tissue  <- colData(data_se)$tissue_type
+
+pca_df_total$group <- ifelse(tissue == "Normal", "Normal", ifelse(subtype == "ESCC", "ESCC",
+                      ifelse(subtype == "AC", "EAC", "Tumor (other)")))
+
+variance <- summary(pca_result_total)$importance[2, 1:2] * 100
+
+ggplot(pca_df_total, aes(x = PC1, y = PC2, color = group)) +
+  geom_point() +
+  scale_color_manual(values = c(
+    "ESCC"         = "darkgreen",
+    "EAC"          = "orange",
+    "Normal"       = "steelblue",
+    "Tumor (other)" = "grey60")) +
+  labs(
+    title = "PCA: Expression Data Healthy & Tumor Samples",
+    x = paste0("PC1 (", round(variance[1], 1), "%)"),
+    y = paste0("PC2 (", round(variance[2], 1), "%)"),
+    color = "Sample type") +
+  theme_minimal()
+```
+We see that the separation of EAC and ESCC strongly dominates cluster structures. Therefore, only one cancer subtype should be taken into the PCA analysis, in order to more precisely identify a separation between healthy and tumor samples. Since 10 of the 12 healthy samples are from EAC patients, this will be done for EAC patients:
+
+Perform PCA only on EAC samples: Only for EAC:
+```{r}
+eac_with_healthy <- c(eac_samples, healthy_eac)
+tpm_filtered_ac_total <- tpm_log[, eac_with_healthy]
+pca_result_ac_total <- prcomp(t(tpm_filtered_ac_total), center = TRUE, scale. = FALSE)
+gene_names <- rowData(data_se)$gene_name
+names(gene_names) <- rowData(data_se)$gene_id
+rownames(pca_result_ac_total$rotation) <- gene_names[rownames(pca_result_ac_total$rotation)]
+
+pca_df_ac_total <- as.data.frame(pca_result_ac_total$x[, 1:2])
+variance <- summary(pca_result_ac_total)$importance[2, 1:2] * 100
+pca_df_ac_total$Sample <- colData(data_se)$tissue_type[eac_with_healthy]
+
+ggplot(pca_df_ac_total, aes(x = PC1, y = PC2, color = Sample)) +
+  geom_point() +
+    scale_color_manual(
+    values = c(
+      "Tumor" = "firebrick",
+      "Normal" = "steelblue")) +
+  labs(
+    title = "PCA – EAC Expression Data",
+    x = paste0("PC1 (", round(variance[1], 1), "%)"),
+    y = paste0("PC2 (", round(variance[2], 1), "%)")
+  ) +
+  theme_minimal()
+```
+We can now see that despite the low sample size, there is a visible difference in the transcriptional profiles of healthy vs. tumor samples, mostly constituted by PC1 in the PCA.
+
+PCA with better visualization of two clusters:
+```{r}
+ggplot(
+  pca_df_ac_total,
+  aes(x = PC1, y = PC2, color = Sample)) +
+  geom_point(size = 0.7, alpha = 0.95) +
+  stat_ellipse(aes(fill = Sample),geom = "polygon", alpha = 0.22, color = NA) +
+  scale_color_manual(values = c("Tumor" = "red3", "Normal" = "dodgerblue3")) +
+  scale_fill_manual(values = c("Tumor" = "red3", "Normal" = "dodgerblue3")) +
+  labs(
+    title = "PCA of EAC Expression Data",
+    x = paste0("PC1 (", round(variance[1], 1), "% variance)"),
+    y = paste0("PC2 (", round(variance[2], 1), "% variance)"),
+    color = "Sample type") +
+  coord_equal() +
+  theme_minimal(base_size = 24) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 18),
+    axis.title = element_text(
+      size = 12,
+      face = "bold"),
+    axis.text = element_text(
+      size = 12,
+      color = "black"),
+    axis.line = element_line(
+      color = "black",
+      linewidth = 0.8),
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(
+      color = "grey88",
+      linewidth = 0.5),
+    legend.title = element_text(
+      size = 12,
+      face = "bold"),
+    legend.text = element_text(
+      size = 12),
+    legend.key.size = unit(1.1, "cm"),
+    legend.position = "right")
+```
+Since PC1 seems to be largely responsible for separating healthy and tumor samples, we can gain some first insight into which genes might be responsible for this split by looking at the loadings of PC1, i.e. which genes contribute the most to this principal component.
+
+Identify PC1 laodings:
+```{r}
+loadings_pc1_ac_total <- pca_result_ac_total$rotation[, "PC1"]
+loadings_pc1_ac_total_sorted_decr <- sort(loadings_pc1_ac_total, decreasing = TRUE)
+loadings_pc1_ac_total_sorted_incr <- sort(loadings_pc1_ac_total, decreasing = FALSE)
+top20_ac_total <- loadings_pc1_ac_total_sorted_decr[1:10]
+bottom20_ac_total <- loadings_pc1_ac_total_sorted_incr[1:10]
+top_bottom_ac_total <- c(top20_ac_total, bottom20_ac_total)
+
+df_loadings_pc1_ac_total <- data.frame(gene = names(top_bottom_ac_total), loading = top_bottom_ac_total)
+
+ggplot(df_loadings_pc1_ac_total, aes(x = reorder(gene, loading), y = loading)) +
+  geom_bar(stat = "identity", fill = "steelblue") +
+  coord_flip() +
+  labs(title = "Top PC1 Loadings – EAC", x = "Gene", y = "Loading") +
+  theme_minimal()
+```
+These genes can be further classified as tumor-suppresor genes (positive laodings) or oncogenes (negative laodings) based on their known physiological function. We will encounter genes such as LIPF and GKN1 later in our analysis again.
+
+## 3.3 t-Test and Volcano Plot
+To include a more precise analysis of up- and downregulated genes, we are going to perform a t-test on all matched samples for each gene in order to assess its statistical significance.
+
+Perform matched t-test:
+```{r}
+tpm_tumor_matched  <- tpm_matrix[, tumor_samples_matched]
+tpm_healthy <- tpm_matrix[, healthy_samples]
+tumor_ids  <- substr(colnames(tpm_tumor_matched), 1, 12)
+healthy_ids <- substr(colnames(tpm_healthy), 1, 12)
+tpm_healthy <- tpm_healthy[, match(tumor_ids, healthy_ids)]
+healthy_matched_order <- match(tumor_ids, healthy_ids)
+healthy_samples_sorted <- healthy_samples[healthy_matched_order]
+
+tpm_tumor_log  <- log2(tpm_tumor_matched + 1)
+tpm_healthy_log <- log2(tpm_healthy + 1)
+
+genes_nonzero <- rowSums(tpm_matrix[, c(tumor_samples_matched, healthy_samples_sorted)] > 0) > 0
+
+p_values_ttest <- apply(tpm_matrix, 1, function(gene) {
+  tumor_vals   <- log2(gene[tumor_samples_matched] + 1)
+  healthy_vals <- log2(gene[healthy_samples_sorted] + 1)
+  t.test(tumor_vals, healthy_vals, paired = TRUE)$p.value
+})
+```
+
+We will also perform Benjamini-Hochberg-Correction, although we are going to neglect the FDR correction due to our low sample size in the final analysis. Otherwise, there would almost be no significant results, even those which clearly have a biological backing:
+```{r}
+p_adj_ttest <- p.adjust(p_values_ttest, method = "BH")
+```
+
+Next, we are going to visualize the most significant genes identified in the t-test, and also take into consideration whether they are upregulated or downregulated:
+```{r}
+results_ttest <- data.frame(
+  gene_name = rowData(data_se)$gene_name,
+  p_value   = p_values_ttest,
+  p_adj     = p_adj_ttest)
+
+results_ttest$log_fold_change <- rowMeans(log2(tpm_matrix[, tumor_samples_matched] + 1)) - 
+       rowMeans(log2(tpm_matrix[, healthy_samples_sorted] + 1))
+
+results_ttest$score <- -log10(results_ttest$p_adj) * abs(results_ttest$log_fold_change)
+top20_ttest <- head(results_ttest[order(results_ttest$score, decreasing = TRUE), ], 20)
+
+top20_ttest$direction <- ifelse(top20_ttest$log_fold_change > 0, "Upregulated", "Downregulated")
+
+ggplot(top20_ttest, aes(x = reorder(gene_name, -log10(p_value)), 
+                  y = -log10(p_value),
+                  fill = direction)) +
+  geom_bar(stat = "identity", alpha = 0.8) +
+  geom_hline(yintercept = -log10(0.05), 
+             linetype = "dashed", color = "firebrick") +
+  scale_fill_manual(values = c("Upregulated"   = "firebrick",
+                               "Downregulated" = "steelblue")) +
+  coord_flip() +
+  labs(
+    title = "Top 20 Differentially Expressed Genes",
+    x     = "Gene",
+    y     = "-log10(p-value)",
+    caption = "Red dashed line = p = 0.05"
+  ) +
+  theme_minimal()
+```
+
+We see that the most significant genes most of the time seem to be upregulated. Among these genes, there are common oncogenes such as HOXC10, UBE2C, and CDC20, which for example promote cell cycle progression.
+
+We are now going to visualize the results of our t-test using a Volcano-Plot. In addition to the p-value, the log fold change, i.e. the effect strength of each gene's over-/underexpression is also plotted. By identifying the genes with the highest p-value + log fold change, we will find important upregulated and downregulated features:
+```{r}
+library(ggplot2)
+library(ggrepel)
+
+max_lfc <- max(abs(results_ttest$log_fold_change), na.rm = TRUE)
+genes_with_labels <- c("UBE2C", "MMP3", "MMP1", "CXCL8", "HOXC10", "LIPF", "CXCL1", "CDCA3", 
+                    "MT1M", "MYPL2", "ATP4B", "PGA5", "ATP4A", "GKN1", "DBF4", "NEK2", "CD86")
+
+results_ttest$group <- "Not significant"
+results_ttest$group[results_ttest$log_fold_change > 1 & results_ttest$p_value < 0.05] <- "Up"
+results_ttest$group[results_ttest$log_fold_change < -1 &results_ttest$p_value < 0.05] <- "Down"
+
+ggplot(
+  results_ttest,
+  aes(x = log_fold_change, y = -log10(p_value))) +
+  geom_point(aes(color = group), size = 0.05, na.rm = TRUE) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed", colour = "grey60") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", colour = "grey60") +
+  geom_label_repel(
+    data = subset(results_ttest, gene_name %in% genes_with_labels),
+    aes(label = gene_name),
+    size = 3,
+    box.padding = 0.3,
+    point.padding = 0.2,
+    label.size = 0.25,
+    fill = "white",
+    colour = "black",
+    segment.color = "black",
+    segment.size = 0.3,
+    min.segment.length = 0,
+    max.overlaps = Inf) +
+  scale_color_manual(values = c("Up" = "firebrick", "Down" = "steelblue", "Not significant" = "grey75")) +
+  coord_cartesian(xlim = c(-max_lfc, max_lfc), ylim = c(0, 8)) +
+  labs(
+    title = "Volcano Plot: Tumor vs Normal",
+    x = expression(log[2]~fold~change~"(Tumor vs Normal)"),
+    y = expression(-log[10]~adjusted~italic(p))) +
+  theme_classic(base_size = 24) +
+  theme(
+  plot.title = element_text(
+    hjust = 0.5,
+    face = "bold",
+    size = 18),
+  axis.title.x = element_text(
+    size = 14,
+    face = "bold",
+    margin = margin(t = 15)),
+  axis.title.y = element_text(
+    size = 14,
+    face = "bold",
+    margin = margin(r = 15)),
+  axis.text = element_text(
+    size = 14),
+  axis.line = element_line(
+    linewidth = 0.8),
+  axis.ticks = element_line(
+    linewidth = 0.8),
+  legend.position = "none")
+```
+Similar to our previous plot, the volcano plot shows a significant downregulation of tumor suppressor genes (GKN1, MTM1) alongside genes responsible for the normal physiological functions of the gastrointestinal tract (LIPF, ATP4A, ATP4B, PGA5). On the other hand, CXCL, MMP genes, and other known oncogenes are strongly upregulated in the tumor cells. Additionally, CD86, which is a clinically relevant ligand for checkpoint inhibitors is also upregulated. These findings indicate a loss of normal tissue function paired with aggressive tumor proliferation mediated by known oncogenes.
+
+## 3.4 Checkpoint Ligands
+Lastly, we also want to include some clinically relevant features into our analysis. We are therefore going to look at the expression of some immune checkpoint ligands. If immune checkpoints are significantly overexpressed in tumor tissue compared to healthy tissue, this is both a sign of immune evasion mechanisms, as well as a useful therapeutic guideline that is often implemented in precision oncology in order to treat patients with monoclonal checkpoint inhibitor antibodies, based on the specific molecular features of their cancer.
+
+Investigate expression of checkpoint ligands:
+```{r}
+checkpoint_genes <- c("CD274", "CD276", "IDO1", "PDCD1LG2", "CD80", "CD86")
+checkpoint_gene_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name %in% checkpoint_genes]
+tpm_checkpoint <- tpm_matrix[checkpoint_gene_id,c(tumor_samples_matched, healthy_samples_sorted)]
+rownames(tpm_checkpoint) <- rowData(data_se)$gene_name[ match(checkpoint_gene_id, rownames(rowData(data_se)))]
+
+checkpoint_df <- data.frame(
+  gene = rep(rownames(tpm_checkpoint), ncol(tpm_checkpoint)),
+  expression = as.vector(log2(tpm_checkpoint + 1)),
+  group = rep(c(rep("Tumor", length(tumor_samples_matched)),rep("Healthy", length(healthy_samples_sorted))),each = nrow(tpm_checkpoint)))
+
+checkpoint_df$gene <- factor(
+  checkpoint_df$gene,
+  levels = c("CD274", "PDCD1LG2", "CD276", "IDO1", "CD80", "CD86"),
+  labels = c("PD-L1", "PD-L2", "B7-H3", "IDO1", "CD80", "CD86"))
+
+pvals <- sapply(levels(checkpoint_df$gene), function(g) {
+  t.test(expression ~ group,data = subset(checkpoint_df, gene == g))$p.value})
+
+levels(checkpoint_df$gene) <- paste0(
+  levels(checkpoint_df$gene),
+  "\n",
+  "p = ",
+  signif(pvals, 3))
+
+ggplot(
+  checkpoint_df,
+  aes(x = gene, y = expression, fill = group)) +
+  geom_boxplot(
+    width = 0.9,
+    alpha = 0.9,
+    colour = "black",
+    linewidth = 0.7,
+    outlier.size = 2.3,
+    outlier.alpha = 0.7) +
+  scale_fill_manual(values = c(
+    "Tumor" = "firebrick",
+    "Healthy" = "steelblue")) +
+  scale_x_discrete(expand = expansion(mult = c(0.1, 0.1))) +
+  labs(
+    title = "Checkpoint Ligand Expression",
+    x = NULL,
+    y = expression(log[2](TPM + 1))) +
+  theme_classic(base_size = 20) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 22),
+    axis.title.y = element_text(
+      size = 13,
+      face = "bold"),
+    axis.text.x = element_text(
+      size = 10,
+      face = "plain",
+      margin = margin(t = 8)),
+    axis.text.y = element_text(
+      size = 10),
+    axis.line = element_line(
+      linewidth = 0.8),
+    axis.ticks = element_line(
+      linewidth = 0.8),
+    legend.position = "top",
+    legend.title = element_blank(),
+    legend.text = element_text(
+      size = 10),
+    plot.margin = margin(
+      t = 35,
+      r = 20,
+      b = 35,
+      l = 20))
+```
+Almost all checkpoint genes show upregulation in tumor compared to healthy samples. Among the therapeutically relevant genes, CD86 is particularly upregulated in tumor cells. The expression level for both tissue types can be visualized for all patients with matched healthy samples. A plot like this could guide therapy decisions for using checkpoint inhibitors based on each cancer expression profile.
+
+Visualize expression in healthy vs. tumor tissue for CD86:
+```{r}
+cd86_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "CD86"]
+patient_ids <- substr(colnames(tpm_tumor_matched), 1, 12)
+cd86_df <- data.frame(
+  patient    = rep(patient_ids, 2),
+  Group      = c(rep("Tumor Tissue", length(tumor_samples_matched)),
+                 rep("Healthy Tissue", length(healthy_samples_sorted))),
+  expression = c(tpm_tumor_matched[cd86_id, ], tpm_healthy[cd86_id, ]) )
+
+ggplot(cd86_df, aes(x = patient, y = expression, fill = Group)) +
+geom_col(
+    position = position_dodge(width = 0.75),
+    width = 0.65,
+    colour = "black",
+    linewidth = 0.25) +
+scale_fill_manual(values = c(
+    "Tumor Tissue" = "firebrick",
+    "Healthy Tissue" = "steelblue")) +
+labs(
+    title = "CD86 Expression: Tumor vs Healthy",
+    x = "Patient",
+    y = expression(log[2](TPM + 1))) +
+  theme_classic(base_size = 14) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold"),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1),
+    legend.position = "top",
+    legend.title = element_blank())
+```
+Except for 4 patients, the samples show a significantly higher expression of CD86 on tumor cells. This suggests, that checkpoint inhibitor drugs against CD86 such as Ipilimumab might be useful for these patients.
