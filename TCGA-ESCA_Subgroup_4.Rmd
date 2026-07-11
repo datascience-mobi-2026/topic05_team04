@@ -1804,6 +1804,738 @@ labs(
 
 Except for 4 patients, the samples show a significantly higher expression of CD86 on tumor cells. This suggests, that checkpoint inhibitor drugs against CD86 such as Ipilimumab might be useful for these patients.
 
+# Subproject 4: ESCC vs EAC
+##4.1 — TMB and Expression PCA
+###4.1.1 - Getting started
+
+Getting a mutation summary per patient from the MAF object and looking at the basic stats. Then splitting patients into high and low TMB, using the median as cutoff because the distribution is skewed.
+```{r}
+library(maftools)
+esca_maf <- read.maf(maf = maf_data)
+
+sample_summary <- as.data.frame(getSampleSummary(esca_maf))
+
+mean(sample_summary$total)
+median(sample_summary$total)
+sd(sample_summary$total)
+
+median_TMB <- median(sample_summary$total)
+sample_summary$TMB_group <- ifelse(sample_summary$total >= median_TMB, "High", "Low")
+table(sample_summary$TMB_group)
+```
+
+Now we look at the TPM matrix (genes x samples). There are more samples here than there are patients in the MAF data, which means some patients have multiple samples.
+
+```{r}
+dim(tpm_matrix)
+colnames(tpm_matrix)
+```
+
+###4.1.2 - Matching TPM- and MAF Patients
+
+Looking at the barcodes, the first 12 characters are the same for MAF and TPM while the endings differ. Those first 12 characters identify the patient, so we shorten both to 12 characters to match them up. We end up with 198 TPM IDs, 185 MAF IDs, and 183 in common.
+
+```{r}
+tpm_ID <- substr(colnames(tpm_matrix), 1, 12)
+TMB_ID <- substr(sample_summary$Tumor_Sample_Barcode, 1, 12)
+length(tpm_ID)
+length(TMB_ID)
+intersection <- intersect(tpm_ID, TMB_ID)
+length(intersection)
+```
+
+Next we put all unique IDs into one overview, flag whether each appears in the MAF and/or TPM data, and add the sample type from positions 14 to 15 of the barcode (11 = normal, 06 = metastatic, otherwise tumor).
+
+```{r}
+tpm_ID <- substr(colnames(tpm_matrix), 1, 12)
+TMB_ID <- substr(sample_summary$Tumor_Sample_Barcode, 1, 12)
+
+all_IDs <- union(tpm_ID, TMB_ID)
+overview_IDs <- data.frame(ID = all_IDs)
+overview_IDs$MAF <- ifelse(overview_IDs$ID %in% TMB_ID, "yes", "woMAF")
+overview_IDs$TPM <- ifelse(overview_IDs$ID %in% tpm_ID, "yes", "woTPM")
+
+position <- match(overview_IDs$ID, tpm_ID)
+full_barcode <- colnames(tpm_matrix)[position]
+overview_IDs$sample_type <- substr(full_barcode, 14, 15)
+overview_IDs$sample_type <- ifelse(overview_IDs$sample_type == "11", "normal",
+                             ifelse(overview_IDs$sample_type == "06", "metastatic", "tumor"))
+
+overview_IDs <- overview_IDs[order(overview_IDs$MAF == "woMAF", overview_IDs$TPM == "woTPM"),]
+View(overview_IDs)
+```
+
+```{r}
+full_barcodes <- colnames(tpm_matrix)
+dups_table <- data.frame(
+  full_ID = full_barcodes,
+  short_ID = substr(full_barcodes, 1, 12),
+  type = substr(full_barcodes, 14, 15)
+)
+
+dup_IDs <- names(table(dups_table$short_ID)[table(dups_table$short_ID) > 1])
+
+dups_table <- dups_table[dups_table$short_ID %in% dup_IDs, ]
+dups_table <- dups_table[order(dups_table$short_ID), ]
+dups_table
+```
+
+A short summary of the counts across both data layers.
+
+```{r}
+summary_table <- data.frame(
+  Category = c("MAF Patients", "TPM samples", "TPM tumour", "TPM normal", 
+               "TPM metastatic", "Matched (MAF+TPM)", "only in MAF", "only in TPM"),
+  Counts = c(185, 198, 184, 13, 1, 183, 2, 15)
+)
+summary_table
+```
+
+###4.1.3 - Preparing the data for PCA
+
+Before running PCA both datasets need the same patients. The TPM matrix has tumor and normal samples, but we only want tumor (code 01 in positions 14 to 15 of the barcode). We then find which patients appear in BOTH MAF and TPM, and filter the TPM matrix down to those matched tumor patients.
+
+```{r}
+tumor_barcodes <- colnames(tpm_matrix)[substr(colnames(tpm_matrix), 14, 15) == "01"]
+tumor_ID <- substr(tumor_barcodes, 1, 12)
+
+matched_IDs <- intersect(tumor_ID, TMB_ID)
+length(matched_IDs)
+
+matched_tpm_cols <- tumor_barcodes[tumor_ID %in% matched_IDs]
+tpm_filtered <- tpm_matrix[, matched_tpm_cols]
+dim(tpm_filtered)
+```
+
+
+###4.1.4 - PCA
+We run the PCA on the top 10,000 most variable genes, transpose so patients are rows, scale, and then check how much variance the first five PCs explain.
+
+```{r}
+gene_var <- apply(tpm_filtered, 1, var)
+top10000 <- names(sort(gene_var, decreasing = TRUE)[1:10000])
+tpm_top10000 <- tpm_filtered[top10000, ]
+
+tpm_t <- t(tpm_top10000)
+
+pca_result <- prcomp(tpm_t, scale. = TRUE)
+
+summary(pca_result)$importance[, 1:5]
+```
+
+Now we build a data frame with the PC1/PC2 coordinates plus the patient info we want to colour by: the TMB group from the MAF summary and the histological subtype. We use PC1 and PC2 because they capture the most variance (12.6% and 9.1%), so they give the most informative view
+
+```{r}
+pca_df <- as.data.frame(pca_result$x[, 1:2])
+pca_df$short_ID <- substr(rownames(pca_df), 1, 12)
+
+pca_df$TMB_group <- sample_summary$TMB_group[match(pca_df$short_ID,
+                    substr(sample_summary$Tumor_Sample_Barcode, 1, 12))]
+
+pca_df$subtype <- sample_metadata[["paper_Histological Type"]][
+  match( pca_df$short_ID, substr(sample_metadata$bcr_patient_barcode, 1, 12))
+]
+
+table(pca_df$subtype, useNA = "always")
+```
+
+###4.1.5 -  Plotting
+
+First we colour the patients by TMB group to see whether high- and low-TMB patients separate in expression space.
+
+```{r}
+plot(pca_df$PC1, pca_df$PC2,
+     col = ifelse(pca_df$TMB_group == "High", "red", "blue"),
+     pch = 19, cex = 0.8,
+     xlab = "PC1 (12.6%)", ylab = "PC2 (9.1%)",
+     main = "PCA colored by TMB group")
+legend("topright", legend = c("High TMB", "Low TMB"), col = c("red", "blue"), pch = 19)
+```
+
+
+To see what is actually driving the variation in expression, we put the two colourings side by side: TMB group on the left, subtype on the right.
+
+```{r}
+par(mfrow = c(1, 2))
+
+plot(pca_df$PC1, pca_df$PC2,
+     col = ifelse(pca_df$TMB_group == "High", "red", "blue"),
+     pch = 19, cex = 0.8,
+     xlab = "PC1 (11.7%)", ylab = "PC2 (7.9%)",
+     main = "Colored by TMB")
+legend("topright", legend = c("High", "Low"), col = c("red", "blue"), pch = 19)
+
+plot(pca_df$PC1, pca_df$PC2,
+     col = ifelse(pca_df$subtype == "ESCC", "darkgreen",
+           ifelse(pca_df$subtype == "AC", "orange", "grey80")),
+     pch = 19, cex = 0.8,
+     xlab = "PC1 (11.7%)", ylab = "PC2 (7.9%)",
+     main = "Colored by subtype")
+legend("topright", 
+       legend = c("ESCC", "AC", "NA"), 
+       col = c("darkgreen", "orange", "grey80"), 
+       pch = 19)
+```
+
+==> TMB doesn't separate the patients in expression space, but subtype does. ESCC and AC fall into distinct clouds along PC1, so the apparent clustering is really the subtype split showing through.
+
+Conclusion: TMB doesn't drive expression clustering
+
+---
+## 4.2 - Highlighting DEG's
+
+We split the TPM matrix into ESCC and EAC patients separately, matching the barcodes to the subtype info from the PCA.
+```{r}
+escc_barcodes <- matched_tpm_cols[substr(matched_tpm_cols, 1, 12) %in% 
+                 pca_df$short_ID[pca_df$subtype == "ESCC"]]
+
+eac_barcodes <- matched_tpm_cols[substr(matched_tpm_cols, 1, 12) %in% 
+                pca_df$short_ID[pca_df$subtype == "AC"]]
+
+tpm_escc <- tpm_filtered[, escc_barcodes]
+tpm_eac <- tpm_filtered[, eac_barcodes]
+
+dim(tpm_escc)
+dim(tpm_eac)
+```
+
+### 4.2.1 - Fold change and t-tests
+
+Calculating the log2 fold change per gene, so how much more or less each gene is expressed in ESCC vs EAC. Adding 1 to avoid log of zero. Positive means higher in ESCC, negative means higher in EAC.
+
+```{r}
+mean_escc <- rowMeans(tpm_escc + 1)
+mean_eac <- rowMeans(tpm_eac + 1)
+
+log2fc <- log2(mean_escc / mean_eac)
+summary(log2fc)
+```
+
+Now running a t-test for every gene to see if the difference is significant. That's ~60,000 tests, so we correct for multiple testing with Benjamini-Hochberg to avoid too many false positives.
+
+```{r}
+p_values <- apply(tpm_filtered, 1, function(gene_expr) {
+  escc_expr <- gene_expr[escc_barcodes]
+  eac_expr <- gene_expr[eac_barcodes]
+  t.test(escc_expr, eac_expr)$p.value })
+
+p_adj <- p.adjust(p_values, method = "BH")
+summary(p_adj)
+```
+
+How many genes are actually significantly different between ESCC and EAC?
+
+```{r}
+sum(p_adj < 0.05, na.rm = TRUE)
+```
+### 4.2.2 - Building the results table
+
+Putting log2fc and p-values into one dataframe, dropping the genes where the t-test couldn't run. A gene counts as significant if adjusted p < 0.05 AND fold change more than 2x (log2fc > 1).
+```{r}
+results <- data.frame(
+  gene = rownames(tpm_filtered),
+  log2fc = log2fc,
+  p_adj = p_adj)
+
+results <- results[!is.na(results$p_adj), ]
+
+results$significant <- ifelse(results$p_adj < 0.05 & abs(results$log2fc) > 1, TRUE, FALSE)
+
+table(results$significant)
+```
+
+Converting the ensembl IDs to actual gene names and looking at the top 10 most significant genes overall.
+```{r}
+library(SummarizedExperiment)
+gene_info <- rowData(data_se)
+results$gene_name <- gene_info$gene_name[match(results$gene, gene_info$gene_id)]
+
+head(results[order(results$p_adj), c("gene_name", "log2fc", "p_adj")], 10)
+```
+
+Top 10 genes most highly expressed in EAC (most negative log2fc).
+
+```{r}
+head(results[order(results$log2fc), c("gene_name", "log2fc", "p_adj")], 10)
+```
+
+Top 10 genes most highly expressed in ESCC (most positive log2fc).
+
+```{r}
+head(results[order(-results$log2fc), c("gene_name", "log2fc", "p_adj")], 10)
+```
+
+
+###4.2.3 - Volcano Plot
+
+We take the top 50 DEGs by adjusted p-value and the top 10 on each side to label. We plot log2 fold change against significance, with the significant genes in red.
+```{r}
+top_genes <- head(results[order(results$p_adj), "gene"], 50)
+
+top_escc <- head(results[results$significant & results$log2fc > 1, ][
+  order(results[results$significant & results$log2fc > 1, ]$p_adj), ], 10)
+
+top_eac <- head(results[results$significant & results$log2fc < -1, ][
+  order(results[results$significant & results$log2fc < -1, ]$p_adj), ], 10)
+
+top_labels <- rbind(top_escc, top_eac)
+
+library(ggplot2)
+ggplot(results, aes(x = log2fc, y = -log10(p_adj), color = significant)) +
+  geom_point(size = 0.8) +
+  geom_hline(yintercept = -log10(0.05), color = "blue", linetype = "dashed") +
+  geom_vline(xintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  geom_text(data = top_labels, aes(label = gene_name), size = 3,
+            hjust = ifelse(top_labels$log2fc > 0, 1.1, -0.1),
+            show.legend = FALSE) +
+  scale_color_manual(values = c("TRUE" = "red", "FALSE" = "grey"), guide = "none") +
+  labs(x = "log2 fold change (ESCC vs EAC)",
+       y = "-log10 adjusted p-value",
+       title = "Volcano plot: ESCC vs EAC") +
+  theme_bw(base_size = 14)
+
+```
+
+### 4.2.4 - Heatmap of top 50 DEGs
+We reshape the expression matrix of the top 50 DEGs into long format so every row is one gene in one patient, which is what ggplot needs. Then we z-score each gene across all patients, so for every gene we subtract its mean and divide by its standard deviation. This puts all genes on the same scale and makes the colour show whether a patient is high or low relative to that gene, instead of the absolute expression level (otherwise a few highly expressed genes would wash out everything else). We order the patients by subtype, ESCC block first then EAC, and reverse the gene order so the most significant ones sit at the top. On top of the heatmap we add a thin coloured bar that marks each patient's subtype (darkgreen for ESCC, orange for EAC). Finally we stack the bar and the heatmap together with patchwork and save the whole thing as a png.
+
+```{r}
+library(patchwork)
+
+# build matrix + reshape to long for poster
+heatmap_matrix <- log2(tpm_filtered[top_genes, c(escc_barcodes, eac_barcodes)] + 1)
+rownames(heatmap_matrix) <- results$gene_name[match(top_genes, results$gene)]
+
+heatmap_long <- as.data.frame(as.table(as.matrix(heatmap_matrix)))
+colnames(heatmap_long) <- c("gene", "patient", "expression")
+
+# z-score per gene
+heatmap_long$zscore <- ave(heatmap_long$expression, heatmap_long$gene,
+                            FUN = function(x) (x - mean(x)) / sd(x))
+
+# ordering
+patient_order <- c(escc_barcodes, eac_barcodes)
+heatmap_long$patient <- factor(heatmap_long$patient, levels = patient_order)
+heatmap_long$gene <- factor(heatmap_long$gene, levels = rev(rownames(heatmap_matrix)))
+
+subtype_bar <- data.frame(
+  patient = factor(patient_order, levels = patient_order),
+  subtype = factor(ifelse(patient_order %in% escc_barcodes, "ESCC", "EAC"),
+                    levels = c("ESCC", "EAC"))
+)
+
+# top bar
+p_bar <- ggplot(subtype_bar, aes(x = patient, y = 1, fill = subtype)) +
+  geom_tile() +
+  scale_fill_manual(values = c("ESCC" = "darkgreen", "EAC" = "orange"), name = "Subtype") +
+  theme_void() +
+  theme(legend.position = "top")
+
+# main heatmap
+p_heatmap <- ggplot(heatmap_long, aes(x = patient, y = gene, fill = zscore)) +
+  geom_tile() +
+  scale_fill_gradient2(low = "steelblue", mid = "white", high = "firebrick",
+                        midpoint = 0, name = "Row z-score") +
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 16) +
+  theme(axis.text.x = element_blank(),
+        axis.ticks.x = element_blank(),
+        legend.text = element_text(size = 18),
+        axis.text.y = element_text(size = 20, face = "bold"),
+        panel.grid = element_blank(),
+        plot.title = element_text(face = "bold", hjust = 0.5, size = 24))
+
+# stack + save
+final_plot <- p_bar / p_heatmap +
+  plot_layout(heights = c(1, 40)) +
+  plot_annotation(
+    title = "Top 50 DEGs: ESCC vs EAC",
+    theme = theme(
+      plot.title = element_text(
+        hjust = 0.5,
+        face = "bold",
+        size = 24
+      )
+    )
+  )
+final_plot
+
+ggsave(
+  filename = "heatmap_top50_DEGs.png",
+  plot = final_plot,
+  width = 12,
+  height = 28,
+  units = "in"
+)
+```
+
+##4.3 — Subtype Enrichment of Driver Mutations
+### 4.3.1 - Setup
+
+We set up the objects used here: a patient-level barcode trimmed to 12 characters, the ESCC and AC patient lists with their sizes, and the 20 most frequently mutated genes.
+
+```{r setup, message=FALSE, warning=FALSE}
+library(ggplot2)
+
+maf_filtered$patient_12 <- substr(maf_filtered$Tumor_Sample_Barcode, 1, 12)
+
+escc_pts <- pca_df$short_ID[pca_df$subtype == "ESCC"]
+ac_pts   <- pca_df$short_ID[pca_df$subtype == "AC"]
+n_escc   <- length(escc_pts)
+n_ac     <- length(ac_pts)
+
+top20 <- c("TP53","NFE2L2","PIK3CA","ARID1A","NOTCH1","CDKN2A","SMAD4",
+           "KMT2D","ERBB2","SMARCA4","NOTCH3","FAT3","FAT4","EP300",
+           "CDH11","KMT2C","ERBB4","ASXL3","PRKDC","SPTA1")
+```
+
+### 4.3.2 Forest plot: which of the top 20 are subtype-specific?
+
+For each of the 20 driver genes we run a Fisher's exact test asking whether the gene is mutated more often in ESCC or in AC. The dot is the odds ratio, the horizontal line is the 95% confidence interval, and the stars mark genes that stay significant after multiple testing correction. A dot on the ESCC side means the gene is more mutated in ESCC, a dot on the EAC side means more mutated in EAC. Faded dots without stars are not significantly different between subtypes.
+
+```{r fig.width=10, fig.height=6}
+fisher_results <- data.frame()
+for (g in top20) {
+  mutated <- unique(maf_filtered$patient_12[maf_filtered$Hugo_Symbol == g])
+  a <- sum(escc_pts %in% mutated)
+  b <- sum(ac_pts %in% mutated)
+  ft <- fisher.test(matrix(c(a, b, n_escc - a, n_ac - b), nrow = 2))
+  fisher_results <- rbind(fisher_results, data.frame(
+    Gene    = g,
+    log2OR  = log2(ft$estimate),
+    CI_lo   = log2(ft$conf.int[1] + 1e-9),
+    CI_hi   = log2(ft$conf.int[2] + 1e-9),
+    p_value = ft$p.value
+  ))
+}
+
+fisher_results$p_adj <- p.adjust(fisher_results$p_value, method = "BH")
+fisher_results$significant <- fisher_results$p_adj < 0.05
+
+fisher_results$enriched_in <- ifelse(fisher_results$log2OR > 0, "ESCC", "EAC")
+
+fisher_results <- fisher_results[order(fisher_results$log2OR), ]
+fisher_results$Gene <- factor(fisher_results$Gene, levels = fisher_results$Gene)
+
+
+fisher_results$log2OR_plot <- pmax(pmin(fisher_results$log2OR, 7.5), -7.5)
+ggplot(fisher_results, aes(y = Gene, x = log2OR_plot, color = enriched_in)) +
+  geom_vline(xintercept = 0, color = "grey50") +
+  geom_errorbarh(aes(xmin = pmax(CI_lo, -8), xmax = pmin(CI_hi, 8)),
+                 height = 0.3, alpha = 0.4) +
+  geom_point(aes(size = significant, alpha = significant)) +
+  scale_color_manual(values = c("ESCC" = "darkgreen", "EAC" = "orange"),
+                     name = "Enriched in") +
+  scale_size_manual(values = c("TRUE" = 4.5, "FALSE" = 2.5), guide = "none") +
+  scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.35), guide = "none") +
+  scale_x_continuous(limits = c(-8, 8), breaks = seq(-8, 8, by = 2)) +
+  labs(x = "log2 odds ratio (ESCC vs EAC)", y = NULL,
+       title = "Subtype Enrichment of Oncoprint Driver Mutations",
+       subtitle = "Big dots = significant (BH p < 0.05), faded = not significant") +
+  theme_bw(base_size = 20) +
+  theme(panel.grid.major.y = element_blank(),
+        legend.position = "bottom",
+        plot.margin = margin(5, 5, 5, 5))
+```
+
+NFE2L2, NOTCH1 and NOTCH3 are significantly ESCC-enriched. ERBB2, CDKN2A, SPTA1, and ARID1A are significantly AC-enriched.
+
+##4.4
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(ggplot2)
+library(SummarizedExperiment)
+```
+
+
+### 4.4.1 - Loading data
+
+
+Goal: Load the gene expression data (data_se) and the GISTIC sCNA data for ESCA (Esophageal Carcinoma, TCGA) from the Firehose database. The ESCA dataset contains both ESCC (squamous cell carcinoma) and EAC (adenocarcinoma) samples. Then subset to tumor samples and protein-coding genes only, because we only want to look at actual tumor tissue and genes that are actually translated into proteins.
+
+```{r}
+data_se <- readRDS("data_se.rds")
+gistic_allbygene <- readRDS("gistic_allbygene.rds")
+gistic_thresholdedbygene <- readRDS("gistic_thresholdedbygene.rds")
+```
+
+```{r}
+# filter to tumor samples only
+tumor_idx <- colData(data_se)$tissue_type == "Tumor"
+tumor_metadata <- colData(data_se)[tumor_idx, ]
+
+# get TPM matrix, subset to tumor samples and protein-coding genes
+tpm_matrix <- assay(data_se, "tpm_unstrand")
+tpm_tumor <- tpm_matrix[, tumor_idx]
+coding_idx <- rowData(data_se)$gene_type == "protein_coding"
+tpm_tumor_coding <- tpm_tumor[coding_idx, ]
+
+cat("Tumor samples:", ncol(tpm_tumor_coding), "\n")
+cat("Protein-coding genes:", nrow(tpm_tumor_coding), "\n")
+```
+
+### 4.4.2 - Correction data analysis
+
+STEP 1: Compute Spearman correlation between sCNA and expression for all genes
+
+*Goal:* For each gene present in both the GISTIC and the expression data, calculate how well the copy number change predicts expression level. Spearman correlation is used because it is robust to outliers and does not assume normality. A high positive rho means that patients with more copies of a gene also express it more strongly.
+
+```{r}
+# find genes present in both datasets
+gene_symbols_common <- intersect(gistic_allbygene$Gene.Symbol, rowData(data_se)$gene_name)
+cat("Genes to test:", length(gene_symbols_common), "\n")
+
+# loop through each gene, match patients by barcode, compute Spearman correlation
+cor_results <- do.call(rbind, lapply(gene_symbols_common, function(g) {
+  gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == g][1]
+  if (is.na(gene_id) || !gene_id %in% rownames(tpm_tumor_coding)) return(NULL)
+  
+  scna_vals <- as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == g, -1])
+  scna_barcodes <- substr(gsub("\\.", "-", colnames(gistic_allbygene)[-1]), 1, 12)
+  
+  expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
+  
+  # match patients by their 12-character TCGA barcode
+  matched_idx <- match(expr_barcodes, scna_barcodes)
+  scna_matched <- scna_vals[matched_idx]
+  
+  if (sum(!is.na(scna_matched)) < 10) return(NULL)
+  
+  cor_test <- tryCatch(
+    cor.test(scna_matched, as.numeric(expr_vals), method = "spearman", exact = FALSE),
+    error = function(e) NULL
+  )
+  if (is.null(cor_test)) return(NULL)
+  
+  data.frame(gene = g, correlation = cor_test$estimate, p_value = cor_test$p.value)
+}))
+
+cat("Genes with results:", nrow(cor_results), "\n")
+```
+
+STEP 2: Histogram of all correlation values
+
+*Goal:* Get an overview of how the correlation is distributed across all genes. Most genes should cluster around 0 (no relationship), but genes with a positive rho are potential amplification-driven targets.
+
+```{r}
+hist(cor_results$correlation, breaks = 50,
+     main = "sCNA-Expression Correlation: All Genes",
+     xlab = "Spearman rho (sCNA vs. Expression)",
+     col = "steelblue")
+abline(v = 0, lty = 2, col = "darkgrey")
+```
+
+The distribution is slightly shifted to the right of 0, meaning more genes show a positive correlation than a negative one. This makes sense because copy number gains generally lead to more expression. However, there is also a tail on the left side - some genes show a negative correlation, meaning higher copy number is associated with lower expression.
+
+STEP 3: Genes with negative correlation
+
+Goal: Check whether any genes show a negative sCNA-expression correlation, which could point to biologically interesting cases like epigenetic silencing of amplified regions or more complex regulatory effects.
+
+```{r}
+# genes with rho < -0.2 and significant p-value
+neg_cor <- cor_results[cor_results$correlation < -0.2 & cor_results$p_value < 0.05, ]
+neg_cor <- neg_cor[order(neg_cor$correlation), ]
+head(neg_cor, 10)
+```
+
+There are genes with a notable negative correlation. The strongest case is LRRC31 (rho ~ -0.39), which is interesting because it also appeared in the top 20 most frequently amplified genes - yet its amplification does not increase expression, it actually correlates with lower expression. This likely reflects epigenetic silencing of the amplified region. CACNA2D3 is another interesting case: it is a known tumor suppressor gene in esophageal cancer that is often epigenetically silenced, so a negative sCNA-expression correlation could reflect complex regulatory mechanisms rather than a straightforward copy number effect. Overall though, the negative correlations are weaker than the positive ones and require careful biological interpretation.
+
+
+###4.4.3 - PLOT 1: Priority plot
+*Goal:* Identify the most interesting candidate genes by combining two criteria: how often a gene is amplified across tumors (x-axis) and whether that amplification actually leads to higher expression (y-axis). Genes in the top right corner fulfill both criteria and are the strongest candidates for biologically relevant amplifications in ESCA.
+
+```{r}
+# calculate amplification frequency from thresholded GISTIC data
+# +2 = high-level amplification, we count what fraction of tumors have +2 for each gene
+sample_cols <- gistic_thresholdedbygene[, -c(1, 2, 3)]
+amp_freq <- rowMeans(sample_cols == "2", na.rm = TRUE)
+amp_df <- data.frame(gene = gistic_thresholdedbygene$Gene.Symbol, amp_freq = amp_freq)
+
+# merge amplification frequency with correlation results
+plot_df <- merge(cor_results, amp_df, by = "gene")
+
+# known ESCC driver genes - highlight them in red
+escc_drivers <- c("CCND1", "FGF3", "FGF4", "FGF19", "FGFR1", "ERBB2",
+                  "MYC", "SOX2", "TP63", "EGFR", "PIK3CA", "CDKN2A",
+                  "KRAS", "MCL1", "VEGFA")
+
+# label known drivers and genes with high frequency AND high correlation
+plot_df$label <- ifelse(plot_df$gene %in% escc_drivers | (plot_df$amp_freq > 0.10 & plot_df$correlation > 0.4),
+                        plot_df$gene, NA)
+plot_df$highlight <- ifelse(plot_df$gene %in% escc_drivers, "ESCC driver", "other gene")
+
+ggplot(plot_df, aes(x = amp_freq, y = correlation)) +
+  geom_point(aes(color = highlight), alpha = 0.4, size = 1) +
+  geom_point(data = subset(plot_df, highlight == "ESCC driver"),
+             color = "firebrick", size = 2.5, alpha = 0.9) +
+  geom_text(aes(label = label), size = 2.8, na.rm = TRUE, check_overlap = TRUE, vjust = -0.7) +
+  scale_color_manual(values = c("ESCC driver" = "firebrick", "other gene" = "steelblue")) +
+  scale_x_continuous(labels = function(x) paste0(round(x * 100), "%")) +
+  labs(title = "Priority Plot: Amplification Frequency vs. sCNA-Expression Correlation",
+       x = "Amplification frequency (fraction of tumors with GISTIC = +2)",
+       y = "Spearman rho (sCNA vs. expression)",
+       color = NULL) +
+  theme_bw(base_size = 12) +
+  theme(legend.position = "bottom")
+```
+
+Genes in the top right - especially PPFIA1, FADD, CTTN, CCND1 and ANO1 - are both frequently amplified and show a high Spearman rho. FGF3, FGF4 and FGF19 are similarly frequent but have a lower rho, meaning their amplification does not increase expression as strongly.
+
+
+### 4.4.4 - PLOT 2: Top 20 genes by amplification frequency
+
+*Goal:* Show which 20 genes are most frequently amplified across ESCA tumors and whether that amplification goes along with higher expression. Bar length = amplification frequency, color = Spearman rho. Dark red means the amplification drives expression, grey means it does not.
+
+```{r}
+# sort by amp_freq descending, take top 20, then re-sort ascending for horizontal bar chart
+top20_df <- plot_df[order(plot_df$amp_freq, decreasing = TRUE), ][1:20, ]
+top20_df <- top20_df[order(top20_df$amp_freq), ]
+top20_df$gene <- factor(top20_df$gene, levels = top20_df$gene)
+
+ggplot(top20_df, aes(x = amp_freq, y = gene, fill = correlation)) +
+  geom_col() +
+  scale_fill_gradient2(low = "grey80", mid = "orange", high = "firebrick",
+                       midpoint = 0.35, name = "Spearman rho\n(sCNA vs. expression)") +
+  scale_x_continuous(labels = function(x) paste0(round(x * 100), "%")) +
+  labs(title = "Top 20 genes by amplification frequency",
+       x = "Amplification frequency (fraction of tumors with GISTIC = +2)",
+       y = NULL) +
+  theme_bw(base_size = 12) +
+  theme(legend.position = "right")
+```
+
+
+PPFIA1, FADD, and ANO1 have the highest amplification frequency (~36%) and are all dark red, meaning their amplification strongly correlates with higher expression. Interestingly, they share the exact same frequency, which suggests they are co-amplified as part of the same chromosomal region (11q13). CTTN and CCND1 follow closely with similarly high correlations. SHANK2 is frequently amplified but lighter in color - the copy number gain does not translate as strongly into higher expression. FGF3, FGF4 and FGF19 are in the same frequency range but also lighter, consistent with what we saw in the priority plot. LRRIQ4 and LRRC31 are grey - amplified but with no measurable expression effect.
+
+
+Table of top 20 genes with their Spearman rho, sorted by correlation:
+```{r}
+rho_table <- top20_df[order(top20_df$correlation, decreasing = TRUE), c("gene", "correlation")]
+rho_table$correlation <- round(rho_table$correlation, 3)
+rownames(rho_table) <- NULL
+colnames(rho_table) <- c("Gene", "Spearman rho")
+rho_table
+```
+
+
+### 4.4.5 - PLOT 3: Scatter plot for individual genes
+
+
+Goal: Show the relationship between sCNA value and expression for individual top candidate genes. Each dot is one patient. The red regression line shows the overall trend - the steeper the line, the stronger the relationship. We show the three genes with the highest combination of amplification frequency and expression correlation from the bar chart above.
+
+```{r}
+# function to plot sCNA vs. expression for any gene
+plot_gene_correlation <- function(gene_name) {
+  gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == gene_name][1]
+  
+  scna_vals <- as.numeric(gistic_allbygene[gistic_allbygene$Gene.Symbol == gene_name, -1])
+  scna_vals[abs(scna_vals) < 0.05] <- NA
+  scna_vals[scna_vals > 3.5] <- NA
+  scna_barcodes <- substr(gsub("\\.", "-", colnames(gistic_allbygene)[-1]), 1, 12)
+  
+  expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
+  
+  matched_idx <- match(expr_barcodes, scna_barcodes)
+  scna_matched <- scna_vals[matched_idx]
+  
+  scatter_df <- data.frame(scna = scna_matched, expression = as.numeric(expr_vals))
+  scatter_df <- scatter_df[!is.na(scatter_df$scna), ]
+  
+  rho <- round(cor(scatter_df$scna, scatter_df$expression, method = "spearman"), 2)
+  
+  ggplot(scatter_df, aes(x = scna, y = expression)) +
+    geom_point(alpha = 0.5, size = 2) +
+    geom_smooth(method = "lm", color = "firebrick", se = TRUE) +
+    annotate("text", x = Inf, y = -Inf, hjust = 1.1, vjust = -0.5,
+             label = paste0("Spearman rho = ", rho), size = 4, fontface = "italic") +
+    labs(title = paste0(gene_name, ": sCNA value vs. expression"),
+         x = "sCNA value (GISTIC continuous)",
+         y = "Expression (log2 TPM + 1)") +
+    theme_bw(base_size = 12)
+}
+
+plot_gene_correlation("PPFIA1")
+```
+
+```{r}
+plot_gene_correlation("CTTN")
+```
+
+```{r}
+plot_gene_correlation("CCND1")
+```
+
+All three show a clear positive trend: patients with higher sCNA values also have higher expression. PPFIA1 (rho ~0.81) and CTTN (rho ~0.81) have the strongest correlations in the entire dataset. CCND1 (rho ~0.68) is a well-established ESCC driver gene and serves as a known reference. The fact that PPFIA1 and CTTN score even higher than CCND1 makes them interesting candidates worth investigating further.
+
+
+
+### 4.4.6 -Violin plot - amplified vs. not amplified
+
+
+Goal: Directly compare expression levels between patients where a gene is amplified (GISTIC = +2) versus patients where it is not. A Wilcoxon test is used to check whether the difference between the two groups is statistically significant.
+
+```{r}
+candidate_genes <- c("PPFIA1", "CTTN", "CCND1")
+
+# build a data frame with expression values and amplification group for each gene
+violin_df <- data.frame(gene = character(), expression = numeric(), group = character())
+
+for (g in candidate_genes) {
+  gene_id <- rowData(data_se)$gene_id[rowData(data_se)$gene_name == g][1]
+  
+  thresh_row <- gistic_thresholdedbygene[gistic_thresholdedbygene$Gene.Symbol == g, -c(1,2,3)]
+  thresh_vals <- as.character(unlist(thresh_row))
+  thresh_barcodes <- substr(gsub("\\.", "-", colnames(gistic_thresholdedbygene)[-c(1,2,3)]), 1, 12)
+  
+  expr_vals <- log2(tpm_tumor_coding[gene_id, ] + 1)
+  expr_barcodes <- substr(colnames(tpm_tumor_coding), 1, 12)
+  
+  matched_idx <- match(expr_barcodes, thresh_barcodes)
+  thresh_matched <- thresh_vals[matched_idx]
+  
+  group <- ifelse(thresh_matched == "2", "amplified (GISTIC = +2)", "not amplified")
+  
+  tmp <- data.frame(gene = g, expression = as.numeric(expr_vals), group = group)
+  tmp <- tmp[!is.na(tmp$group), ]
+  violin_df <- rbind(violin_df, tmp)
+}
+
+# Wilcoxon test for each gene to check if the difference in expression is significant
+pvals <- sapply(candidate_genes, function(g) {
+  sub_df <- violin_df[violin_df$gene == g, ]
+  amp <- sub_df$expression[sub_df$group == "amplified (GISTIC = +2)"]
+  namp <- sub_df$expression[sub_df$group == "not amplified"]
+  wilcox.test(amp, namp)$p.value
+})
+
+pval_labels <- ifelse(pvals < 0.001, "p < 0.001",
+               ifelse(pvals < 0.01, paste0("p = ", round(pvals, 3)),
+                                    paste0("p = ", round(pvals, 2))))
+
+label_df <- data.frame(gene = candidate_genes, label = pval_labels,
+                       x = 1.5, y = max(violin_df$expression) * 1.02)
+
+ggplot(violin_df, aes(x = group, y = expression, fill = group)) +
+  geom_violin(alpha = 0.6, trim = TRUE) +
+  geom_boxplot(width = 0.15, fill = "white", outlier.size = 1) +
+  geom_text(data = label_df, aes(x = x, y = y, label = label),
+            inherit.aes = FALSE, size = 3.5, fontface = "italic") +
+  facet_wrap(~ gene, nrow = 1) +
+  scale_fill_manual(values = c("amplified (GISTIC = +2)" = "firebrick", "not amplified" = "steelblue")) +
+  scale_x_discrete(labels = c("amplified (GISTIC = +2)" = "amplified", "not amplified" = "not amplified")) +
+  labs(title = "sCNA expression: amplified (GISTIC = +2) vs. not amplified",
+       x = NULL,
+       y = "Expression (log2 TPM + 1)") +
+  theme_bw(base_size = 12) +
+  theme(legend.position = "none")
+```
+
+For all three genes the difference between amplified and non-amplified patients is expected to be significant. PPFIA1 and CTTN are the top data-driven candidates from this dataset - both have the highest amplification frequency (~36%) and among the strongest expression correlations. CCND1 is shown as a well-known ESCC driver for comparison. If the amplification of these genes consistently leads to higher expression, it suggests they are not just passively co-amplified but may actively contribute to tumor biology.
 
 
 # Subproject 5 (Survival Analysis)
