@@ -693,7 +693,7 @@ combined_long$Patient <- factor(combined_long$Patient, levels = colnames(oncopri
 ## 2.2 Plotting the SNV + sCNA Oncoprint
 
 Just like in the oncoplot that only represented the MAF data, ggplot2 was used.
-The two additional plots were adjusted to represent SNV vs sCNA contribution.
+The two additional plots were adjusted to represent SNV and sCNA  contribution.
 
 ```{r}
 mf_combined_final <- sapply(
@@ -769,10 +769,10 @@ tmb_combined_df$Patient <- factor(tmb_combined_df$Patient,
 tmb_combined_plot <- ggplot(tmb_combined_df, aes(x = Patient, y = Count, fill = Type)) +
   geom_bar(stat = "identity", width = 0.8) +
   scale_fill_manual(values = c("SNV" = "#2E8B57", "CNA" = "#8B4DA8")) +
-  theme_classic(base_size = 44) +
+  theme_classic(base_size = 11) +
 theme(
-    axis.title = element_text(size = 48, face = "bold"),
-    axis.text = element_text(size = 40),
+    axis.title = element_text(size = 12, face = "bold"),
+    axis.text = element_text(size = 10),
     axis.text.x = element_blank(),
     axis.ticks.x = element_blank(),
     axis.title.x = element_blank(),
@@ -802,10 +802,10 @@ sample_combined_bar <- ggplot(sample_combined_df,
   scale_x_continuous(
       expand = expansion(mult = c(0,0.02))
   ) +
-  theme_classic(base_size = 44) +
+  theme_classic(base_size = 11) +
 theme(
-    axis.title = element_text(size = 48, face = "bold"),
-    axis.text.x = element_text(size = 40),
+    axis.title = element_text(size = 12, face = "bold"),
+    axis.text.x = element_text(size = 10),
     axis.text.y = element_blank(),
     axis.ticks.y = element_blank()
 ) +
@@ -856,23 +856,23 @@ combined_oncoprint_plot <- ggplot(combined_long, aes(x = Patient, y = Gene)) +
         keyheight = unit(0.8, "cm")
     )
 ) +
-  theme_minimal(base_size = 44) +
+  theme_minimal(base_size = 11) +
 theme(
     axis.text.x = element_blank(),
-    axis.text.y = element_text(size = 42, face = "bold"),
-    axis.text.y.right = element_text(size = 38),
+    axis.text.y = element_text(size = 10, face = "bold"),
+    axis.text.y.right = element_text(size = 9),
 
-    axis.title = element_text(size = 48, face = "bold"),
+    axis.title = element_text(size = 12, face = "bold"),
 
     plot.title = element_text(
-        size = 48,
+        size = 12,
         face = "plain",
         hjust = 0,
         margin = margin(b = 2)
     ),
 
     plot.subtitle = element_text(
-        size = 52,
+        size = 11,
         face = "bold",
         hjust = 0,
         margin = margin(b = 4)
@@ -880,11 +880,11 @@ theme(
 
     legend.position = "bottom",
 
-    legend.title = element_text(size = 48, face = "bold"),
+    legend.title = element_text(size = 11, face = "bold"),
 
-    legend.text = element_text(size = 40),
+    legend.text = element_text(size = 9),
 
-    legend.key.size = unit(3, "cm"),
+    legend.key.size = unit(0.4, "cm"),
 
     legend.spacing.x = unit(0.3, "cm"),
 
@@ -943,6 +943,8 @@ theme(
     legend.position = "bottom",
     plot.margin = margin(15, 25, 25, 60)
 )
+
+combined_oncoprint_plot_2
 ```
 
 ## 2.3 Filtering of data
