@@ -530,7 +530,7 @@ text(x = barplot(pathway_results$percentage,
 
 ```
 
-# 2 SNV + sCNA Oncoprint
+# 2 Subproject 2: CNV analysis
 
 ## 2.1 Matching the Data Sets
 
@@ -896,266 +896,9 @@ ggsave(
 )
 ```
 
-# 4.3 Mutation VS Expression
+## 2.3 Filtering of data
 
-## 4.3.1 Preparation via data processing of subproject 1 results
-
-As a preparation for the collaboration project between subproject 1 and subproject 4 (4.3), the data from subproject 1 was processed.
-The underlying question is which mutated pathways explain the expression difference between the two subtypes, and which are not subtype dependent?
-Some pathways may be mutated in only one subtype which would explain subtype specific transcription.
-Some pathways may be mutated in both subtypes but result in different effects on transcription.
-Lastly, some pathways may be mutated in both subtypes and result in the same effects on transcription.
-
-The chosen analyzed pathways are based on the recurrently mutated genes from the oncoprint.
-
-We approached the analysis by calculating a "burden score" per patient per relevant pathway and asked ourselves: How many genes in each pathway have a SNV or a sCNA?
-Per patient there is a vector with 5 scores (1 for each pathway).
-SNV and sCNA binary matrices were combined and pasted TRUE if a patient had either alteration type in a gene.
-For each pathway the amount of genes within a pathway that were altered per patient were summed up.
-After that, we determined whether a gene is predominantly altered by SNVs or sCNAs across the cohort and summarized the results in gene_driver_table.
-
-```{r}
-#mutation matrix for 1: burden scores
-pathways_sp4 <- list(
-
-Chromatin = c("KMT2D","ARID1A","SMARCA4","ASXL3","EP300"),
-
-RTK_PI3K = c("ERBB2","ERBB4","PIK3CA","SMAD4"),
-
-CellCycle = c("CDKN2A","RB1"),
-
-WNT = c("FAT3","FAT4","CDH11"),
-
-NOTCH = c("NOTCH1","NOTCH3"))
-
-snv_binary <- oncoprint_matrix != "None"
-snv_binary
-
-colnames(snv_binary) <- substr(colnames(snv_binary), 1, 12)
-
-cna_binary <- scna_matrix_aligned != "Normal"
-cna_binary
-
-common_patients <- intersect(
-  colnames(snv_binary),
-  colnames(cna_binary)
-)
-
-length(common_patients)
-
-snv_binary <- snv_binary[, common_patients]
-cna_binary <- cna_binary[, common_patients]
-
-common_genes <- intersect(
-  rownames(snv_binary),
-  rownames(cna_binary)
-)
-
-snv_binary <- snv_binary[common_genes, ]
-cna_binary <- cna_binary[common_genes, ]
-
-all(rownames(snv_binary) == rownames(cna_binary))
-all(colnames(snv_binary) == colnames(cna_binary))
-
-combined_hits <- snv_binary | cna_binary
-
-burden_scores <- data.frame(
-Patient = colnames(combined_hits)
-)
-
-for(pw in names(pathways_sp4)) {
-
-  genes_present <- pathways_sp4[[pw]]
-
-  genes_present <- genes_present[
-    genes_present %in% rownames(combined_hits)
-  ]
-
-  burden_scores[[pw]] <-
-    colSums(
-      combined_hits[genes_present, , drop = FALSE]
-    )
-}
-
-burden_scores
-
-snv_freq <- rowSums(snv_binary)
-
-cna_freq <- rowSums(cna_binary)
-
-gene_driver_table <- data.frame(
-Gene = rownames(snv_binary),
-SNV = snv_freq,
-CNA = cna_freq
-)
-
-gene_driver_table$Dominant <- ifelse(
-gene_driver_table$SNV >
-gene_driver_table$CNA,
-"SNV",
-"CNA"
-)
-
-gene_driver_table
-```
-
-sCNA GISTIC data was filtered for the relevant genes we chose from partly from the oncoplot and combined and biologically relevant pathways.
-
-```{r}
-relevant_genes <- c(
-  "KMT2D","ARID1A","SMARCA4","ASXL3","EP300",
-  "ERBB2","ERBB4","PIK3CA","SMAD4",
-  "CDKN2A","RB1",
-  "FAT3","FAT4","CDH11",
-  "NOTCH1","NOTCH3"
-)
-
-gistic_relevant <- gistic_thresholdedbygene[
-  gistic_thresholdedbygene$Gene.Symbol %in% relevant_genes,
-]
-
-gistic_relevant$Gene.Symbol
-
-rownames(gistic_relevant) <- gistic_relevant$Gene.Symbol
-
-gistic_relevant <- gistic_relevant[
-  , !colnames(gistic_relevant) %in%
-      c("Gene.Symbol","Locus.ID","Cytoband")
-]
-
-gistic_relevant
-```
-
-As a preparation for the collaboration project investigating subtype-specific transcriptional consequences of chromatin-remodeling alterations in ESCA, recurrently altered chromatin-regulating genes (KMT2D, ARID1A, SMARCA4, ASXL3, and EP300) were selected based on the oncoprint analysis.
-The central question was whether the cumulative burden of alterations in these genes is associated with differences in transcriptional programs and whether these effects differ between ESCC and EAC.
-To address this, binary SNV and sCNA matrices were generated, harmonized across patients, and combined such that a gene was considered altered if either type of genomic event was present.
-For each patient, the number of altered chromatin-remodeling genes was summed to obtain a chromatin burden score, which was subsequently grouped into the categories 0, 1, and 2+ altered genes.
-This burden score provides the basis for downstream analyses of transcriptional changes and their potential subtype specificity.
-
-```{r}
-chromatin_genes <- c(
-  "KMT2D",
-  "ARID1A",
-  "SMARCA4",
-  "ASXL3",
-  "EP300"
-)
-
-chromatin_mutations <- oncoprint_matrix[
-  rownames(oncoprint_matrix) %in% chromatin_genes,
-]
-
-chromatin_binary <- (
-  oncoprint_matrix[
-    rownames(oncoprint_matrix) %in% chromatin_genes,
-  ] != "None"
-)
-
-head(colnames(chromatin_binary), 5)
-
-colnames(chromatin_binary) <- sapply(
-  strsplit(colnames(chromatin_binary), "-"),
-  function(x) paste(x[1:4], collapse = "-")
-)
-
-dim(chromatin_binary)
-rownames(chromatin_binary)
-
-chromatin_fisher <- fisher_summary[
-  fisher_summary$gene1 %in% chromatin_genes &
-  fisher_summary$gene2 %in% chromatin_genes,
-]
-
-chromatin_gistic <- gistic_thresholdedbygene[
-  gistic_thresholdedbygene$Gene.Symbol %in%
-  chromatin_genes,
-]
-
-rownames(chromatin_gistic) <- chromatin_gistic$Gene.Symbol
-
-chromatin_gistic_matrix <- chromatin_gistic[
-  ,
-  !colnames(chromatin_gistic) %in%
-    c("Gene.Symbol","Locus.ID","Cytoband")
-]
-
-chromatin_gistic_matrix <- as.data.frame(
-  lapply(chromatin_gistic_matrix, function(x) as.numeric(as.character(x)))
-)
-rownames(chromatin_gistic_matrix) <- rownames(chromatin_gistic)
-
-chromatin_gistic_matrix <- as.matrix(chromatin_gistic_matrix)
-
-snv_freq_chromatin <- rowSums(chromatin_binary)
-
-chromatin_gistic_binary <- abs(chromatin_gistic_matrix) > 0
-
-cna_freq_chromatin <- rowSums(chromatin_gistic_binary)
-
-colnames(chromatin_gistic_binary) <- gsub("\\.", "-", colnames(chromatin_gistic_binary))
-colnames(chromatin_gistic_binary) <- sapply(
-  strsplit(colnames(chromatin_gistic_binary), "-"),
-  function(x) paste(x[1:4], collapse = "-")
-)
-
-dim(chromatin_gistic_binary)
-rownames(chromatin_gistic_binary)
-head(colnames(chromatin_gistic_binary))
-head(colnames(chromatin_binary))
-
-common_genes_chrom <- intersect(
-  rownames(chromatin_binary),
-  rownames(chromatin_gistic_binary)
-)
-
-common_patients_chrom <- intersect(
-  colnames(chromatin_binary),
-  colnames(chromatin_gistic_binary)
-)
-
-chromatin_binary        <- chromatin_binary[common_genes_chrom, common_patients_chrom]
-chromatin_gistic_binary <- chromatin_gistic_binary[common_genes_chrom, common_patients_chrom]
-
-all(rownames(chromatin_binary) == rownames(chromatin_gistic_binary))
-all(colnames(chromatin_binary) == colnames(chromatin_gistic_binary))
-
-chromatin_combined <- chromatin_binary | chromatin_gistic_binary
-
-combined_burden <- colSums(
-  chromatin_combined
-)
-
-chromatin_burden <- colSums(chromatin_binary)
-
-chromatin_group <- ifelse(
-  chromatin_burden == 0,
-  "0",
-  ifelse(
-    chromatin_burden == 1,
-    "1",
-    "2+"
-  )
-)
-
-chromatin_group <- factor(
-  chromatin_group,
-  levels = c("0","1","2+")
-)
-```
-
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
-```
-
-```{r}
-library(ggplot2)
-```
-
-# Subproject 2 CNV analysis
-
-## 1. Filtering of data
-
-### 1.1 Classify sample type
+### 2.3.1 Classify sample type
 
 First we want to extract the sample type code from the TCGA Sample ID and assign each segment a label (Tumor, Normal_blood, Normal_tissue etc.) so we can later filter and compare groups.
 
@@ -1179,7 +922,7 @@ cnv_data$segment_length <- cnv_data$End - cnv_data$Start
 table(cnv_data$sample_type)
 ```
 
-### 1.2 Filter low-quality segments
+### 2.3.2 Filter low-quality segments
 
 How many probes per sample do we need to have significant data?
 Largest difference is between 100-500→\>500 but than too much of the data would be excluded.
@@ -1207,7 +950,7 @@ cnv_filtered <- cnv_data[cnv_data$Num_Probes >= 20, ]
 cat(round(nrow(cnv_filtered) / nrow(cnv_data) * 100, 1), "% of segments retained\n")
 ```
 
-### 1.3 Calculate instability summary
+### 2.3.3 Calculate instability summary
 
 Summarize all segments per patient into a single row of instability metrics (n_segments, n_gains, n_losses, FGA (fraction genome altered)) for downstream analysis and plotting.
 
@@ -1237,7 +980,7 @@ instability_summary <- patients
 table(instability_summary$sample_type)
 ```
 
-## 2. Genomic instability per patient
+## 2.4 Genomic instability per patient
 
 We want to visualize genomic instability per tumor patient as a stacke serves as a basis for further survival analysis by stratifying patients into high and low instability groups.
 
@@ -1278,7 +1021,7 @@ ggplot(tumor_long, aes(x = Sample, y = pct, fill = cnv_type)) +
        fill = "CNV Type")
 ```
 
-## 3. Genome-wide CNV Frequency Plot
+## 2.5 Genome-wide CNV Frequency Plot
 
 For each genomic region (and also chromosome) we want to analyze what fraction of tumor patients has a gain (red, above 0) or loss (blue, below 0) at that position.
 Therefore we use a Frequency-Plot showing the fraction of tumors with gain or loss at each genomic position.
@@ -1354,7 +1097,7 @@ ggplot(bins, aes(x = bin, y = freq_plot, fill = cnv_type)) +
        y = "Frequency")
 ```
 
-## 4. Top 20 Chromothripsis Candidates
+## 2.6 Top 20 Chromothripsis Candidates
 
 To identify potential chromothripsis candidates, we look for chromosomes with an unusually high number of strong segment switches — rapid oscillations between copy-number states that are a hallmark of chromothripsis.
 For each tumor sample and chromosome, we count the number of consecutive segment pairs where the absolute difference in segment mean exceeds 0.5, which we define as a "strong switch".
@@ -1406,7 +1149,9 @@ ggplot(top20, aes(x = label, y = n_switches, fill = Chromosome)) +
 ```
 
 # Subproject 3: Healthy vs. Tumor Samples
+
 ## 3.1 Defining Subgroups and Matching Patient Samples
+
 We have 12 available healthy samples, for which we know the expression data. First, we are going to have to extract these samples and match them to their corresponding tumor sample. We are also going to define subgroups based on the cancer subtype (EAC vs. ESCC), since subtypes are transcriptionally distinct and are therefore relevant to consider in the following analysis.
 
 Define subgroups and match samples using patient ID:
@@ -1430,6 +1175,7 @@ length(escc_samples_matched)
 We see that there are 10 EAC patients and 2 ESCC patients with matched healthy samples.
 
 ## 3.2 Perform PCA on Healthy vs. Tumor Samples
+
 Next, we want to perform PCA (Principal Component Analysis) on our samples, in order to gain a first insight into how tumor and healthy samples might differ on an expression level. The level of difference in their expression profile that we observe in the PCA will be relevant for deciding which subsequent analysis makes sense.
 
 Filtering data and performing PCA:
@@ -1563,6 +1309,7 @@ ggplot(df_loadings_pc1_ac_total, aes(x = reorder(gene, loading), y = loading)) +
 These genes can be further classified as tumor-suppresor genes (positive laodings) or oncogenes (negative laodings) based on their known physiological function. We will encounter genes such as LIPF and GKN1 later in our analysis again.
 
 ## 3.3 t-Test and Volcano Plot
+
 To include a more precise analysis of up- and downregulated genes, we are going to perform a t-test on all matched samples for each gene in order to assess its statistical significance.
 
 Perform matched t-test:
@@ -1690,6 +1437,7 @@ ggplot(
 Similar to our previous plot, the volcano plot shows a significant downregulation of tumor suppressor genes (GKN1, MTM1) alongside genes responsible for the normal physiological functions of the gastrointestinal tract (LIPF, ATP4A, ATP4B, PGA5). On the other hand, CXCL, MMP genes, and other known oncogenes are strongly upregulated in the tumor cells. Additionally, CD86, which is a clinically relevant ligand for checkpoint inhibitors is also upregulated. These findings indicate a loss of normal tissue function paired with aggressive tumor proliferation mediated by known oncogenes.
 
 ## 3.4 Checkpoint Ligands
+
 Lastly, we also want to include some clinically relevant features into our analysis. We are therefore going to look at the expression of some immune checkpoint ligands. If immune checkpoints are significantly overexpressed in tumor tissue compared to healthy tissue, this is both a sign of immune evasion mechanisms, as well as a useful therapeutic guideline that is often implemented in precision oncology in order to treat patients with monoclonal checkpoint inhibitor antibodies, based on the specific molecular features of their cancer.
 
 Investigate expression of checkpoint ligands:
@@ -1805,8 +1553,10 @@ labs(
 Except for 4 patients, the samples show a significantly higher expression of CD86 on tumor cells. This suggests, that checkpoint inhibitor drugs against CD86 such as Ipilimumab might be useful for these patients.
 
 # Subproject 4: ESCC vs EAC
-##4.1 — TMB and Expression PCA
-###4.1.1 - Getting started
+
+##4.1 TMB and Expression PCA
+
+###4.1.1 Getting started
 
 Getting a mutation summary per patient from the MAF object and looking at the basic stats. Then splitting patients into high and low TMB, using the median as cutoff because the distribution is skewed.
 ```{r}
@@ -1831,7 +1581,7 @@ dim(tpm_matrix)
 colnames(tpm_matrix)
 ```
 
-###4.1.2 - Matching TPM- and MAF Patients
+###4.1.2 Matching TPM- and MAF Patients
 
 Looking at the barcodes, the first 12 characters are the same for MAF and TPM while the endings differ. Those first 12 characters identify the patient, so we shorten both to 12 characters to match them up. We end up with 198 TPM IDs, 185 MAF IDs, and 183 in common.
 
@@ -1891,7 +1641,7 @@ summary_table <- data.frame(
 summary_table
 ```
 
-###4.1.3 - Preparing the data for PCA
+###4.1.3 Preparing the data for PCA
 
 Before running PCA both datasets need the same patients. The TPM matrix has tumor and normal samples, but we only want tumor (code 01 in positions 14 to 15 of the barcode). We then find which patients appear in BOTH MAF and TPM, and filter the TPM matrix down to those matched tumor patients.
 
@@ -1908,7 +1658,7 @@ dim(tpm_filtered)
 ```
 
 
-###4.1.4 - PCA
+###4.1.4 PCA
 We run the PCA on the top 10,000 most variable genes, transpose so patients are rows, scale, and then check how much variance the first five PCs explain.
 
 ```{r}
@@ -1939,7 +1689,7 @@ pca_df$subtype <- sample_metadata[["paper_Histological Type"]][
 table(pca_df$subtype, useNA = "always")
 ```
 
-###4.1.5 -  Plotting
+###4.1.5 Plotting
 
 First we colour the patients by TMB group to see whether high- and low-TMB patients separate in expression space.
 
@@ -1981,8 +1731,8 @@ legend("topright",
 
 Conclusion: TMB doesn't drive expression clustering
 
----
-## 4.2 - Highlighting DEG's
+
+## 4.2 Highlighting DEG's
 
 We split the TPM matrix into ESCC and EAC patients separately, matching the barcodes to the subtype info from the PCA.
 ```{r}
@@ -1999,7 +1749,7 @@ dim(tpm_escc)
 dim(tpm_eac)
 ```
 
-### 4.2.1 - Fold change and t-tests
+### 4.2.1 Fold change and t-tests
 
 Calculating the log2 fold change per gene, so how much more or less each gene is expressed in ESCC vs EAC. Adding 1 to avoid log of zero. Positive means higher in ESCC, negative means higher in EAC.
 
@@ -2028,7 +1778,7 @@ How many genes are actually significantly different between ESCC and EAC?
 ```{r}
 sum(p_adj < 0.05, na.rm = TRUE)
 ```
-### 4.2.2 - Building the results table
+### 4.2.2 Building the results table
 
 Putting log2fc and p-values into one dataframe, dropping the genes where the t-test couldn't run. A gene counts as significant if adjusted p < 0.05 AND fold change more than 2x (log2fc > 1).
 ```{r}
@@ -2066,7 +1816,7 @@ head(results[order(-results$log2fc), c("gene_name", "log2fc", "p_adj")], 10)
 ```
 
 
-###4.2.3 - Volcano Plot
+###4.2.3 Volcano Plot
 
 We take the top 50 DEGs by adjusted p-value and the top 10 on each side to label. We plot log2 fold change against significance, with the significant genes in red.
 ```{r}
@@ -2096,7 +1846,7 @@ ggplot(results, aes(x = log2fc, y = -log10(p_adj), color = significant)) +
 
 ```
 
-### 4.2.4 - Heatmap of top 50 DEGs
+### 4.2.4 Heatmap of top 50 DEGs
 We reshape the expression matrix of the top 50 DEGs into long format so every row is one gene in one patient, which is what ggplot needs. Then we z-score each gene across all patients, so for every gene we subtract its mean and divide by its standard deviation. This puts all genes on the same scale and makes the colour show whether a patient is high or low relative to that gene, instead of the absolute expression level (otherwise a few highly expressed genes would wash out everything else). We order the patients by subtype, ESCC block first then EAC, and reverse the gene order so the most significant ones sit at the top. On top of the heatmap we add a thin coloured bar that marks each patient's subtype (darkgreen for ESCC, orange for EAC). Finally we stack the bar and the heatmap together with patchwork and save the whole thing as a png.
 
 ```{r}
@@ -2169,8 +1919,9 @@ ggsave(
 )
 ```
 
-##4.3 — Subtype Enrichment of Driver Mutations
-### 4.3.1 - Setup
+##4.3 Subtype Enrichment of Driver Mutations
+
+### 4.3.1 Setup
 
 We set up the objects used here: a patient-level barcode trimmed to 12 characters, the ESCC and AC patient lists with their sizes, and the 20 most frequently mutated genes.
 
@@ -2240,7 +1991,8 @@ ggplot(fisher_results, aes(y = Gene, x = log2OR_plot, color = enriched_in)) +
 
 NFE2L2, NOTCH1 and NOTCH3 are significantly ESCC-enriched. ERBB2, CDKN2A, SPTA1, and ARID1A are significantly AC-enriched.
 
-##4.4
+##4.4 Matching copy number status and expression
+
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 ```
@@ -2250,9 +2002,7 @@ library(ggplot2)
 library(SummarizedExperiment)
 ```
 
-
-### 4.4.1 - Loading data
-
+### 4.4.1 Loading data
 
 Goal: Load the gene expression data (data_se) and the GISTIC sCNA data for ESCA (Esophageal Carcinoma, TCGA) from the Firehose database. The ESCA dataset contains both ESCC (squamous cell carcinoma) and EAC (adenocarcinoma) samples. Then subset to tumor samples and protein-coding genes only, because we only want to look at actual tumor tissue and genes that are actually translated into proteins.
 
@@ -2277,7 +2027,7 @@ cat("Tumor samples:", ncol(tpm_tumor_coding), "\n")
 cat("Protein-coding genes:", nrow(tpm_tumor_coding), "\n")
 ```
 
-### 4.4.2 - Correction data analysis
+### 4.4.2 Correction data analysis
 
 STEP 1: Compute Spearman correlation between sCNA and expression for all genes
 
@@ -2345,7 +2095,7 @@ head(neg_cor, 10)
 There are genes with a notable negative correlation. The strongest case is LRRC31 (rho ~ -0.39), which is interesting because it also appeared in the top 20 most frequently amplified genes - yet its amplification does not increase expression, it actually correlates with lower expression. This likely reflects epigenetic silencing of the amplified region. CACNA2D3 is another interesting case: it is a known tumor suppressor gene in esophageal cancer that is often epigenetically silenced, so a negative sCNA-expression correlation could reflect complex regulatory mechanisms rather than a straightforward copy number effect. Overall though, the negative correlations are weaker than the positive ones and require careful biological interpretation.
 
 
-###4.4.3 - PLOT 1: Priority plot
+###4.4.3 PLOT 1: Priority plot
 *Goal:* Identify the most interesting candidate genes by combining two criteria: how often a gene is amplified across tumors (x-axis) and whether that amplification actually leads to higher expression (y-axis). Genes in the top right corner fulfill both criteria and are the strongest candidates for biologically relevant amplifications in ESCA.
 
 ```{r}
@@ -2386,7 +2136,7 @@ ggplot(plot_df, aes(x = amp_freq, y = correlation)) +
 Genes in the top right - especially PPFIA1, FADD, CTTN, CCND1 and ANO1 - are both frequently amplified and show a high Spearman rho. FGF3, FGF4 and FGF19 are similarly frequent but have a lower rho, meaning their amplification does not increase expression as strongly.
 
 
-### 4.4.4 - PLOT 2: Top 20 genes by amplification frequency
+### 4.4.4 PLOT 2: Top 20 genes by amplification frequency
 
 *Goal:* Show which 20 genes are most frequently amplified across ESCA tumors and whether that amplification goes along with higher expression. Bar length = amplification frequency, color = Spearman rho. Dark red means the amplification drives expression, grey means it does not.
 
@@ -2422,7 +2172,7 @@ rho_table
 ```
 
 
-### 4.4.5 - PLOT 3: Scatter plot for individual genes
+### 4.4.5 PLOT 3: Scatter plot for individual genes
 
 
 Goal: Show the relationship between sCNA value and expression for individual top candidate genes. Each dot is one patient. The red regression line shows the overall trend - the steeper the line, the stronger the relationship. We show the three genes with the highest combination of amplification frequency and expression correlation from the bar chart above.
@@ -2474,7 +2224,7 @@ All three show a clear positive trend: patients with higher sCNA values also hav
 
 
 
-### 4.4.6 -Violin plot - amplified vs. not amplified
+### 4.4.6 Violin plot - amplified vs. not amplified
 
 
 Goal: Directly compare expression levels between patients where a gene is amplified (GISTIC = +2) versus patients where it is not. A Wilcoxon test is used to check whether the difference between the two groups is statistically significant.
@@ -2538,7 +2288,7 @@ ggplot(violin_df, aes(x = group, y = expression, fill = group)) +
 For all three genes the difference between amplified and non-amplified patients is expected to be significant. PPFIA1 and CTTN are the top data-driven candidates from this dataset - both have the highest amplification frequency (~36%) and among the strongest expression correlations. CCND1 is shown as a well-known ESCC driver for comparison. If the amplification of these genes consistently leads to higher expression, it suggests they are not just passively co-amplified but may actively contribute to tumor biology.
 
 
-# Subproject 5 (Survival Analysis)
+# Subproject 5: Survival Analysis
 
 ## 5.1 Define Function for Logrank-Test and Kaplan-Meier-Plot:
 
