@@ -696,6 +696,27 @@ Just like in the oncoplot that only represented the MAF data, ggplot2 was used.
 The two additional plots were adjusted to represent SNV vs sCNA contribution.
 
 ```{r}
+mf_combined_final <- sapply(
+    rownames(oncoprint_matrix_aligned),
+    function(g){
+
+        snv <- oncoprint_matrix_aligned[g,]!="None"
+        cna <- scna_matrix_aligned[g,]!="Normal"
+
+        sum(snv | cna)
+    }
+)
+
+freq_labels_combined <-
+    paste0(
+        round(
+            rev(mf_combined_final) /
+            ncol(oncoprint_matrix_aligned) * 100,
+            1
+        ),
+        "%"
+    )
+
 ggplot(combined_long, aes(x = Patient, y = Gene)) +
   
   
@@ -765,28 +786,6 @@ theme(
     )
 ) +
   labs(y = NULL, title = "Alterations")
-
-
-mf_combined_final <- sapply(
-    rownames(oncoprint_matrix_aligned),
-    function(g){
-
-        snv <- oncoprint_matrix_aligned[g,]!="None"
-        cna <- scna_matrix_aligned[g,]!="Normal"
-
-        sum(snv | cna)
-    }
-)
-
-freq_labels_combined <-
-    paste0(
-        round(
-            rev(mf_combined_final) /
-            ncol(oncoprint_matrix_aligned) * 100,
-            1
-        ),
-        "%"
-    )
 
 sample_combined_df <- data.frame(
   Gene  = factor(rownames(oncoprint_matrix_aligned), 
@@ -3034,8 +3033,7 @@ Compute the genome-wide plot (this really takes a while):
 
 ```{r}
 library(biomaRt)
-mart <- useMart("ensembl", dataset = "hsapiens_gene_ensembl",
-                host = "https://useast.ensembl.org")
+mart <- useEnsembl("ensembl", dataset = "hsapiens_gene_ensembl", mirror = "useast")
 gene_symbols <- gistic_thresholdedbygene$Gene.Symbol
 gene_data <- getBM(
   attributes = c("hgnc_symbol", "chromosome_name", "start_position", "gene_biotype"),
@@ -3135,7 +3133,7 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value), color = color_gr
   scale_y_continuous(
     expand = expansion(mult = c(0, 0.08))) +
   geom_vline(
-    xintercept = chr_offsets[-1],
+    xintercept = chr_leftend[-1],
     linetype = "dashed",
     alpha = 0.25,
     color = "grey40",
