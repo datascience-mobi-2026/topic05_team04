@@ -1,0 +1,4 @@
+"0","library(ggplot2)"
+"0","oncoprint_long <- as.data.frame(as.table(oncoprint_matrix))"
+"0","colnames(oncoprint_long) <- c(""Gene"", ""Patient"", ""Mutation_Type"")"
+"0","head(oncoprint_long)"

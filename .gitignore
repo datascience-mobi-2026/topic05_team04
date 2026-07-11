@@ -1,11 +1,2 @@
-.Rproj.user
-.Rhistory
-.RData
-.Ruserdata
-.positai
-data_se.rds
+Data/data_se.rds
 *.rds
-*.RData
-*.rds
-*.RData
-daten/

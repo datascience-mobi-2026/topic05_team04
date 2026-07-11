@@ -1,0 +1,5 @@
+"0","library(SummarizedExperiment)"
+"0","gene_info <- rowData(data_se)"
+"0","results$gene_name <- gene_info$gene_name[match(results$gene, gene_info$gene_id)]"
+"0",""
+"0","head(results[order(results$p_adj), c(""gene_name"", ""log2fc"", ""p_adj"")], 10)"

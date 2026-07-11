@@ -1,0 +1,710 @@
+---
+title: "SP4.3: Pathway Burden vs Activity, Driver Mutations in Expression Space"
+output: html_document
+---
+
+This file connects the mutation data from Konsti (SP1, SNV_Oncoprint.Rmd) and the copy number data from Lilli (SP2) to our expression data from SP4. The main questions are:
+
+1. Do patients with more genomic damage in a pathway also show different expression in that pathway? (burden vs activity)
+2. Which SP1 driver mutations are subtype-specific? (forest plots)
+3. Do patients with a specific mutation cluster together in expression space? (PCAs)
+
+**Before running this file**, make sure you've loaded the objects from previous subprojects:
+- `maf_filtered` and `oncoprint_matrix` from Konsti's SNV_Oncoprint.Rmd
+- `gistic_thresholdedbygene` from Lilli's CNA data
+- `tpm_filtered`, `pca_df`, `pca_result`, `tpm_top10000` from SP4.1/4.2
+- `data_se` and `sample_metadata` from the data loading step
+
+```{r setup, message=FALSE, warning=FALSE}
+library(ggplot2)
+library(dplyr)
+library(patchwork)
+
+# gene name lookup table
+gene_info <- as.data.frame(rowData(data_se))[, c("gene_id", "gene_name")]
+
+# add patient-level barcode to maf_filtered (trimmed to 12 characters)
+maf_filtered$patient_12 <- substr(maf_filtered$Tumor_Sample_Barcode, 1, 12)
+
+# ESCC and AC patient lists (from pca_df, built in SP4.1)
+escc_pts <- pca_df$short_ID[pca_df$subtype == "ESCC"]
+ac_pts   <- pca_df$short_ID[pca_df$subtype == "AC"]
+n_escc   <- length(escc_pts)
+n_ac     <- length(ac_pts)
+
+# the top 20 genes from Konsti's oncoprint
+top20 <- c("TP53","NFE2L2","PIK3CA","ARID1A","NOTCH1","CDKN2A","SMAD4",
+           "KMT2D","ERBB2","SMARCA4","NOTCH3","FAT3","FAT4","EP300",
+           "CDH11","KMT2C","ERBB4","ASXL3","PRKDC","SPTA1")
+
+# how many patients each gene is mutated in (used later for filtering)
+gene_counts <- table(maf_filtered$Hugo_Symbol)
+```
+
+---
+
+## SP4.3/4.4 — Pathway Burden vs Activity
+
+We define seven pathways based on the TCGA ESCA 2017 paper. For each patient and pathway, we calculate:
+- **Burden score**: how many pathway genes are altered (SNV or CNA)
+- **Activity score**: average z-scored expression of known target genes for that pathway
+
+Then we check if burden and activity correlate using Spearman correlation.
+
+```{r}
+# pathway gene sets from the TCGA ESCA 2017 paper
+# these are the genes that can be mutated or copy-number-altered in each pathway
+pathways_ext <- list(
+  Chromatin = c(
+    "KMT2A", "KMT2B", "KMT2C", "KMT2D",
+    "ARID1A", "ARID1B", "ARID2",
+    "SMARCA4", "SMARCB1", "SMARCD1",
+    "ASXL1", "ASXL2", "ASXL3",
+    "EP300", "CREBBP",
+    "SETD2", "KDM5C", "KDM6A",
+    "NSD1", "PBRM1", "BAP1"
+  ),
+  RTK_RAS_PI3K = c(
+    "EGFR", "ERBB2", "ERBB3", "ERBB4",
+    "FGFR1", "FGFR2", "FGFR3",
+    "MET", "PDGFRA", "KIT",
+    "KRAS", "HRAS", "NRAS", "NF1", "BRAF", "RAF1",
+    "PIK3CA", "PIK3CB", "PIK3R1", "PIK3R2",
+    "PTEN", "AKT1", "AKT2", "AKT3",
+    "MTOR", "STK11", "TSC1", "TSC2"
+  ),
+  CellCycle = c(
+    "TP53",
+    "CDKN2A", "CDKN2B", "CDKN1A", "CDKN1B",
+    "CDK4", "CDK6",
+    "CCND1", "CCND2", "CCND3", "CCNE1", "CCNE2",
+    "RB1", "RBL1", "RBL2",
+    "E2F1", "E2F2", "E2F3",
+    "MDM2", "MDM4"
+  ),
+  WNT = c(
+    "FAT1", "FAT2", "FAT3", "FAT4",
+    "CDH1", "CDH2", "CDH11",
+    "CTNNB1", "APC", "AXIN1", "AXIN2",
+    "RNF43", "ZNRF3",
+    "LRP5", "LRP6", "TCF7L2", "AMER1"
+  ),
+  NOTCH = c(
+    "NOTCH1", "NOTCH2", "NOTCH3", "NOTCH4",
+    "JAG1", "JAG2",
+    "DLL1", "DLL3", "DLL4",
+    "FBXW7",
+    "MAML1", "MAML2", "MAML3", "RBPJ"
+  ),
+  NRF2 = c(
+    "NFE2L2",
+    "KEAP1", "CUL3",
+    "NFE2L1", "SQSTM1"
+  ),
+  TGF_beta = c(
+    "SMAD4", "SMAD2", "SMAD3",
+    "TGFBR1", "TGFBR2",
+    "ACVR1B", "ACVR2A", "ACVR2B",
+    "BMPR1A", "BMPR2"
+  )
+)
+```
+
+### Building the SNV matrix
+
+We use Konsti's `maf_filtered` (which already excludes silent mutations and unreliable calls) to build a TRUE/FALSE matrix: is each gene mutated in each patient?
+
+```{r}
+all_pw_genes <- unique(unlist(pathways_ext))
+
+# only keep mutations in pathway genes
+maf_pw <- maf_filtered[maf_filtered$Hugo_Symbol %in% all_pw_genes, ]
+
+snv_pts <- unique(maf_pw$patient_12)
+
+# create empty matrix and fill it in
+snv_mat <- matrix(
+  FALSE,
+  nrow = length(all_pw_genes),
+  ncol = length(snv_pts),
+  dimnames = list(all_pw_genes, snv_pts)
+)
+
+snv_mat[cbind(
+  match(maf_pw$Hugo_Symbol, rownames(snv_mat)),
+  match(maf_pw$patient_12,  colnames(snv_mat))
+)] <- TRUE
+
+cat("SNV matrix:", nrow(snv_mat), "genes x", ncol(snv_mat), "patients\n")
+```
+
+### Building the CNA matrix
+
+We use Lilli's GISTIC data (`gistic_thresholdedbygene`). GISTIC scores of ±1 or ±2 mean a copy number change is present.
+
+```{r}
+# figure out which columns are patient barcodes
+gistic_info_cols <- c("Gene.Symbol", "Locus.ID", "Cytoband")
+gistic_pt_cols   <- colnames(gistic_thresholdedbygene)[
+  !colnames(gistic_thresholdedbygene) %in% gistic_info_cols
+]
+
+# clean up barcodes: dots to dashes, trim to 12 chars
+gistic_pts_12 <- substr(gsub("\\.", "-", gistic_pt_cols), 1, 12)
+
+# filter to pathway genes only
+gistic_pw <- gistic_thresholdedbygene[
+  gistic_thresholdedbygene$Gene.Symbol %in% all_pw_genes,
+  c("Gene.Symbol", gistic_pt_cols)
+]
+
+gistic_pw_mat           <- as.matrix(gistic_pw[, -1])
+gistic_pw_mat           <- apply(gistic_pw_mat, 2, as.numeric)
+rownames(gistic_pw_mat) <- gistic_pw$Gene.Symbol
+colnames(gistic_pw_mat) <- gistic_pts_12
+
+# |score| >= 1 means there's a copy number change
+cna_mat <- abs(gistic_pw_mat) >= 1
+
+cat("CNA matrix:", nrow(cna_mat), "genes x", ncol(cna_mat), "patients\n")
+```
+
+### Combining SNV + CNA and calculating scores
+
+A gene counts as "altered" if it has a mutation OR a copy number change (or both).
+
+```{r}
+# find patients and genes present in both matrices
+common_pts_ext   <- intersect(colnames(snv_mat), colnames(cna_mat))
+common_genes_ext <- intersect(rownames(snv_mat), rownames(cna_mat))
+
+# combine: TRUE if mutated OR copy-number-changed
+combined_ext <- snv_mat[common_genes_ext, common_pts_ext] |
+                cna_mat[common_genes_ext, common_pts_ext]
+
+cat("Combined matrix:", nrow(combined_ext), "genes x", ncol(combined_ext), "patients\n")
+```
+
+```{r}
+# burden score = how many pathway genes are altered per patient
+burden_ext <- data.frame(Patient = colnames(combined_ext))
+
+for (pw in names(pathways_ext)) {
+  genes_avail <- pathways_ext[[pw]][pathways_ext[[pw]] %in% rownames(combined_ext)]
+  cat(pw, "- using", length(genes_avail), "of", length(pathways_ext[[pw]]), "genes\n")
+  burden_ext[[pw]] <- colSums(combined_ext[genes_avail, , drop = FALSE])
+}
+
+# add subtype
+burden_ext$subtype <- sample_metadata[["paper_Histological Type"]][
+  match(burden_ext$Patient, substr(sample_metadata$bcr_patient_barcode, 1, 12))
+]
+
+table(burden_ext$subtype, useNA = "always")
+```
+
+```{r}
+# downstream target genes for each pathway
+# these are known genes whose expression changes when the pathway is active
+target_genes_ext <- list(
+  Chromatin    = c("EZH2", "MYC", "TP63", "CDKN2A", "CCND1", "BRD4", "HDAC1", "HDAC2"),
+  RTK_RAS_PI3K = c("AKT1", "MTOR", "EGFR", "MYC", "CCND1", "VEGFA", "STAT3", "SRC"),
+  CellCycle    = c("E2F1", "CCNE1", "CDK4", "CDKN1A", "MDM2", "PCNA", "MKI67", "BCL2"),
+  WNT          = c("CTNNB1", "AXIN2", "CCND1", "CDH1", "VIM", "FN1", "TWIST1", "SNAI1"),
+  NOTCH        = c("HES1", "HEY1", "HEY2", "CCND1", "MYC", "NRARP", "DLL4"),
+  NRF2         = c("NQO1", "HMOX1", "GCLM", "GCLC", "TXNRD1", "SRXN1"),
+  TGF_beta     = c("SMAD7", "SNAI1", "TGFB1", "TGFB2", "TGFB3", "MMP2", "MMP9", "CDH1")
+)
+
+# trim TPM barcodes to 12 chars for matching
+tpm_ext <- tpm_filtered
+colnames(tpm_ext) <- substr(colnames(tpm_ext), 1, 12)
+
+# z-score each gene across all patients, then average per pathway
+zscore_norm <- function(x) (x - mean(x, na.rm = TRUE)) / sd(x, na.rm = TRUE)
+
+activity_ext <- data.frame(Patient = colnames(tpm_ext))
+
+for (pw in names(target_genes_ext)) {
+  ids <- gene_info$gene_id[gene_info$gene_name %in% target_genes_ext[[pw]]]
+  ids <- ids[ids %in% rownames(tpm_ext)]
+  cat(pw, "- found", length(ids), "target genes in TPM\n")
+  if (length(ids) == 0) next
+  expr_z <- t(apply(tpm_ext[ids, , drop = FALSE], 1, zscore_norm))
+  activity_ext[[pw]] <- colMeans(expr_z, na.rm = TRUE)
+}
+```
+
+```{r}
+# merge burden and activity into one table
+combined_ext_df <- merge(
+  burden_ext, activity_ext,
+  by = "Patient",
+  suffixes = c("_burden", "_activity")
+)
+combined_ext_df <- combined_ext_df[!is.na(combined_ext_df$subtype), ]
+
+cat("Patients after merge:", nrow(combined_ext_df), "\n")
+table(combined_ext_df$subtype)
+```
+
+### Spearman correlations
+
+We use Spearman (not Pearson) because the burden scores are discrete counts.
+
+```{r}
+pathways_vec <- names(pathways_ext)
+cor_results_ext <- list()
+
+for (pw in pathways_vec) {
+  escc_d <- combined_ext_df[combined_ext_df$subtype == "ESCC", ]
+  ac_d   <- combined_ext_df[combined_ext_df$subtype == "AC",   ]
+
+  bc <- paste0(pw, "_burden")
+  ac <- paste0(pw, "_activity")
+
+  cor_escc <- cor.test(escc_d[[bc]], escc_d[[ac]], method = "spearman")
+  cor_ac   <- cor.test(ac_d[[bc]],   ac_d[[ac]],   method = "spearman")
+
+  cat(pw, "\n")
+  cat("  ESCC: rho =", round(cor_escc$estimate, 3), "| p =", round(cor_escc$p.value, 3), "\n")
+  cat("  AC:   rho =", round(cor_ac$estimate,   3), "| p =", round(cor_ac$p.value,   3), "\n\n")
+
+  cor_results_ext[[length(cor_results_ext) + 1]] <- data.frame(
+    Pathway = pw, Subtype = "ESCC",
+    rho = as.numeric(cor_escc$estimate), p = cor_escc$p.value
+  )
+  cor_results_ext[[length(cor_results_ext) + 1]] <- data.frame(
+    Pathway = pw, Subtype = "AC",
+    rho = as.numeric(cor_ac$estimate), p = cor_ac$p.value
+  )
+}
+
+cor_df_ext <- do.call(rbind, cor_results_ext)
+cor_df_ext$Pathway <- factor(cor_df_ext$Pathway, levels = pathways_vec)
+```
+
+### Scatter plot: Burden vs Activity
+
+Each panel shows one pathway. ESCC = blue, AC = red. If burden and activity were correlated, we'd see a trend — but the points are flat, meaning genomic damage doesn't predict expression levels.
+
+```{r fig.width=16, fig.height=9}
+plot_ext <- do.call(rbind, lapply(pathways_vec, function(pw) {
+  data.frame(
+    Patient  = combined_ext_df$Patient,
+    subtype  = combined_ext_df$subtype,
+    burden   = combined_ext_df[[paste0(pw, "_burden")]],
+    activity = combined_ext_df[[paste0(pw, "_activity")]],
+    pathway  = pw
+  )
+}))
+
+plot_ext$pathway <- factor(plot_ext$pathway, levels = pathways_vec)
+
+ggplot(plot_ext, aes(x = burden, y = activity, color = subtype)) +
+  geom_point(
+    alpha    = 0.6,
+    size     = 2,
+    position = position_jitter(width = 0.15, height = 0)
+  ) +
+  facet_wrap(~ pathway, nrow = 2, ncol = 4, scales = "free_x") +
+  scale_color_manual(values = c("ESCC" = "steelblue", "AC" = "firebrick")) +
+  scale_x_continuous(breaks = function(x) seq(floor(min(x)), ceiling(max(x)), by = 2)) +
+  labs(
+    x     = "Pathway burden score (no. genes altered by SNV or CNA)",
+    y     = "Pathway activity score (mean z-score of target genes)",
+    color = "Subtype"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    strip.background = element_rect(fill = "grey95"),
+    strip.text       = element_text(face = "bold"),
+    legend.position  = "bottom"
+  )
+```
+
+### Correlation heatmap
+
+A summary of the Spearman correlations. All values are close to zero — no pathway shows a strong link between burden and activity.
+
+```{r fig.width=5, fig.height=5}
+ggplot(cor_df_ext, aes(x = Subtype, y = Pathway, fill = rho)) +
+  geom_tile(color = "white", linewidth = 0.8) +
+  geom_text(
+    aes(label = sprintf("%.2f", rho)),
+    size     = 4,
+    fontface = "bold"
+  ) +
+  scale_fill_gradient2(
+    low      = "firebrick",
+    mid      = "white",
+    high     = "steelblue",
+    midpoint = 0,
+    limits   = c(-0.5, 0.5),
+    name     = expression(rho)
+  ) +
+  labs(
+    title    = "Pathway Burden vs Activity",
+    subtitle = "Spearman rho, computed separately per subtype"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid      = element_blank(),
+    axis.title      = element_blank(),
+    plot.title      = element_text(face = "bold"),
+    legend.position = "right"
+  )
+```
+
+---
+
+## SP4.5 — Where Do Mutated Patients Sit in the PCA?
+
+In SP4.1 we made a PCA that separates ESCC and AC patients based on their gene expression. Now we take Konsti's top driver genes one at a time and highlight which patients carry a mutation in that gene. The question is simple: if I colour only the TP53-mutated patients, do they all land in the ESCC cloud, the AC cloud, or both?
+
+- **Grey dots** = patients who are NOT mutated in that gene (wildtype)
+- **Blue dots** = mutated patient who is ESCC
+- **Red dots** = mutated patient who is AC
+
+If a gene only shows blue dots (like NFE2L2), it means that mutation is exclusive to ESCC. If it shows mostly red (like SMAD4), it's an AC-specific mutation. If it shows both colours scattered around (like PIK3CA), the mutation happens in both subtypes equally.
+
+```{r fig.width=12, fig.height=7}
+sp1_genes <- c("TP53", "NFE2L2", "NOTCH1", "PIK3CA", "SMAD4", "ERBB2")
+
+# add mutation status for each gene to the PCA data
+pca_annot <- pca_df
+for (g in sp1_genes) {
+  mutated_pts  <- unique(maf_filtered$patient_12[maf_filtered$Hugo_Symbol == g])
+  pca_annot[[g]] <- pca_annot$short_ID %in% mutated_pts
+}
+
+# reshape to long format for faceted plot
+pca_long <- rbind(
+  data.frame(PC1          = pca_annot$PC1,
+             PC2          = pca_annot$PC2,
+             panel        = "Subtype",
+             color_by     = pca_annot$subtype,
+             is_highlight = TRUE),
+  do.call(rbind, lapply(sp1_genes, function(g) {
+    data.frame(PC1          = pca_annot$PC1,
+               PC2          = pca_annot$PC2,
+               panel        = paste0(g, "  (n=", sum(pca_annot[[g]]), ")"),
+               color_by     = ifelse(pca_annot[[g]], pca_annot$subtype, "WT"),
+               is_highlight = pca_annot[[g]])
+  }))
+)
+
+# draw wildtype points below mutation carriers
+pca_long <- pca_long[order(pca_long$is_highlight), ]
+
+panel_levels <- c("Subtype",
+  paste0(sp1_genes, "  (n=", sapply(sp1_genes, function(g) sum(pca_annot[[g]])), ")"))
+pca_long$panel <- factor(pca_long$panel, levels = panel_levels)
+
+pct_var <- round(summary(pca_result)$importance[2, 1:2] * 100, 1)
+
+ggplot(pca_long, aes(x = PC1, y = PC2,
+                     color = color_by,
+                     alpha = is_highlight,
+                     size  = is_highlight)) +
+  geom_point() +
+  facet_wrap(~ panel, nrow = 2) +
+  scale_color_manual(
+    values = c("ESCC" = "steelblue", "AC" = "firebrick", "WT" = "grey85"),
+    breaks = c("ESCC", "AC"),
+    name   = "Subtype"
+  ) +
+  scale_alpha_manual(values = c("TRUE" = 0.9, "FALSE" = 0.25), guide = "none") +
+  scale_size_manual( values = c("TRUE" = 2.4, "FALSE" = 1.2),  guide = "none") +
+  labs(
+    x        = paste0("PC1 (", pct_var[1], "% variance)"),
+    y        = paste0("PC2 (", pct_var[2], "% variance)"),
+    title    = "Expression PCA: SP1 Driver Mutations in Transcriptional Space",
+    subtitle = "Grey = wildtype  |  Colour = mutation carrier, by subtype"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    strip.text       = element_text(face = "bold", size = 10),
+    strip.background = element_rect(fill = "grey95"),
+    legend.position  = "bottom",
+    plot.title       = element_text(face = "bold"),
+    plot.subtitle    = element_text(color = "grey45", size = 10)
+  )
+```
+
+NFE2L2 and NOTCH1 mutation carriers sit exclusively in the ESCC cloud. SMAD4 mutants are mostly in the AC cloud. PIK3CA shows no subtype preference.
+
+---
+
+## SP4.5b — Are There Subtype-Specific Mutations That Konsti's Top 20 Missed?
+
+Konsti's oncoprint ranks genes by how often they're mutated overall. The problem is that big genes (like TTN) pick up random mutations just because they're large, pushing more interesting genes down the list. Here we ask a different question: instead of "which genes are mutated the most?", we ask **"which genes are mutated differently between ESCC and AC?"**
+
+For every gene mutated in at least 10 patients, we run a Fisher's exact test. This test asks: is this gene mutated more often in ESCC than AC (or vice versa)? The result is an odds ratio:
+- **Positive log2 OR** (right side, blue) = more mutated in ESCC
+- **Negative log2 OR** (left side, red) = more mutated in AC
+- Diamonds (✦) = genes that were already in Konsti's top 20
+- Circles = newly identified genes that the top 20 missed
+
+```{r fig.width=8, fig.height=8}
+# loop through all genes mutated in at least 10 patients
+genes_min10 <- names(gene_counts[gene_counts >= 10])
+fisher_all <- data.frame()
+
+for (g in genes_min10) {
+  mutated <- unique(maf_filtered$patient_12[maf_filtered$Hugo_Symbol == g])
+  a <- sum(escc_pts %in% mutated)
+  b <- sum(ac_pts %in% mutated)
+  ft <- fisher.test(matrix(c(a, b, n_escc - a, n_ac - b), nrow = 2))
+
+  fisher_all <- rbind(fisher_all, data.frame(
+    Gene    = g,
+    log2OR  = log2(ft$estimate),
+    p_value = ft$p.value,
+    in_top20 = g %in% top20
+  ))
+}
+
+# correct p-values for multiple testing and keep only significant ones
+fisher_all$p_adj <- p.adjust(fisher_all$p_value, method = "BH")
+fisher_all <- fisher_all[fisher_all$p_adj < 0.05, ]
+
+# label each gene as ESCC-enriched or AC-enriched
+fisher_all$enriched_in <- ifelse(fisher_all$log2OR > 0, "ESCC", "AC")
+
+# order genes by odds ratio so the plot reads nicely top to bottom
+fisher_all <- fisher_all[order(fisher_all$log2OR), ]
+fisher_all$Gene <- factor(fisher_all$Gene, levels = fisher_all$Gene)
+
+ggplot(fisher_all, aes(y = Gene, x = log2OR, color = enriched_in, shape = in_top20)) +
+  geom_vline(xintercept = 0, color = "grey50") +
+  geom_point(size = 4) +
+  scale_color_manual(values = c("ESCC" = "steelblue", "AC" = "firebrick"),
+                     name = "Enriched in") +
+  scale_shape_manual(values = c("TRUE" = 18, "FALSE" = 16),
+                     labels = c("TRUE" = "In Konsti's top 20", "FALSE" = "New gene")) +
+  labs(x = "log2 odds ratio (ESCC vs AC)", y = NULL,
+       title = "Subtype-Enriched Mutations Beyond the Top 20") +
+  theme_bw()
+```
+
+This finds genes like ZNF750 (ESCC-specific squamous differentiation regulator) and MUC6 (AC-specific gastric mucin) that don't appear in the top 20 because they're less frequently mutated overall, but are highly subtype-specific.
+
+---
+
+## SP4.5c — Forest Plot: Which of Konsti's Top 20 Are Subtype-Specific?
+
+This is the same test as above, but now we only look at the 20 genes from Konsti's oncoprint. For each gene we show:
+- The **dot** = the odds ratio (how much more common the mutation is in one subtype)
+- The **horizontal line** through the dot = the 95% confidence interval (how certain we are)
+- **Stars** (\*, \*\*, \*\*\*) = statistically significant after multiple testing correction
+
+If a dot is on the blue (right) side, the gene is more mutated in ESCC. If it's on the red (left) side, it's more mutated in AC. Faded dots with no stars are not significantly different between subtypes.
+
+```{r fig.width=10, fig.height=6}
+# run Fisher's exact test for each of Konsti's top 20 genes
+fisher_results <- data.frame()
+for (g in top20) {
+  mutated <- unique(maf_filtered$patient_12[maf_filtered$Hugo_Symbol == g])
+  a <- sum(escc_pts %in% mutated)
+  b <- sum(ac_pts %in% mutated)
+  ft <- fisher.test(matrix(c(a, b, n_escc - a, n_ac - b), nrow = 2))
+  fisher_results <- rbind(fisher_results, data.frame(
+    Gene    = g,
+    log2OR  = log2(ft$estimate),
+    CI_lo   = log2(ft$conf.int[1] + 1e-9),
+    CI_hi   = log2(ft$conf.int[2] + 1e-9),
+    p_value = ft$p.value
+  ))
+}
+# correct for multiple testing
+fisher_results$p_adj <- p.adjust(fisher_results$p_value, method = "BH")
+fisher_results$significant <- fisher_results$p_adj < 0.05
+# which subtype is each gene enriched in?
+fisher_results$enriched_in <- ifelse(fisher_results$log2OR > 0, "ESCC", "EAC")
+# order genes by odds ratio
+fisher_results <- fisher_results[order(fisher_results$log2OR), ]
+fisher_results$Gene <- factor(fisher_results$Gene, levels = fisher_results$Gene)
+# cap extreme values so dots and bars fit on the plot
+# (NOTCH3 and ERBB2 have huge odds ratios because one subtype has almost zero mutations)
+fisher_results$log2OR_plot <- pmax(pmin(fisher_results$log2OR, 7.5), -7.5)
+ggplot(fisher_results, aes(y = Gene, x = log2OR_plot, color = enriched_in)) +
+  geom_vline(xintercept = 0, color = "grey50") +
+  geom_errorbarh(aes(xmin = pmax(CI_lo, -8), xmax = pmin(CI_hi, 8)),
+                 height = 0.3, alpha = 0.4) +
+  geom_point(aes(size = significant, alpha = significant)) +
+  scale_color_manual(values = c("ESCC" = "darkgreen", "EAC" = "orange"),
+                     name = "Enriched in") +
+  scale_size_manual(values = c("TRUE" = 4.5, "FALSE" = 2.5), guide = "none") +
+  scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.35), guide = "none") +
+  scale_x_continuous(limits = c(-8, 8), breaks = seq(-8, 8, by = 2)) +
+  labs(x = "log2 odds ratio (ESCC vs EAC)", y = NULL,
+       title = "Subtype Enrichment of Oncoprint Driver Mutations",
+       subtitle = "Big dots = significant (BH p < 0.05), faded = not significant") +
+  theme_bw(base_size = 20) +
+  theme(panel.grid.major.y = element_blank(),
+        legend.position = "bottom",
+        plot.margin = margin(5, 5, 5, 5))
+```
+
+NFE2L2 and NOTCH3 are significantly ESCC-enriched. ERBB2, CDKN2A, SPTA1, and ARID1A are significantly AC-enriched.
+
+---
+
+## Within-Subtype PCA — Do Mutations Create Sub-Groups?
+
+The main PCA from SP4.1 is dominated by the ESCC vs AC split. But maybe within ESCC alone, NFE2L2-mutated patients form their own cluster? To check, we run a separate PCA on only ESCC patients (top row) and only AC patients (bottom row), then highlight mutation carriers. If mutated patients cluster together, it would mean that mutation creates a distinct expression programme within the subtype.
+
+```{r fig.width=12, fig.height=7}
+escc_full <- colnames(tpm_top10000)[substr(colnames(tpm_top10000), 1, 12) %in% escc_pts]
+ac_full   <- colnames(tpm_top10000)[substr(colnames(tpm_top10000), 1, 12) %in% ac_pts]
+
+pca_escc <- prcomp(t(tpm_top10000[, escc_full]), scale. = TRUE)
+pca_ac   <- prcomp(t(tpm_top10000[, ac_full]),   scale. = TRUE)
+
+escc_var <- round(summary(pca_escc)$importance[2, 1:2] * 100, 1)
+ac_var   <- round(summary(pca_ac)$importance[2, 1:2]   * 100, 1)
+
+make_within_df <- function(pca_obj, genes) {
+  df <- data.frame(PC1 = pca_obj$x[,1], PC2 = pca_obj$x[,2],
+                   short_id = substr(rownames(pca_obj$x), 1, 12))
+  for (g in genes) {
+    mutated <- unique(maf_filtered$patient_12[maf_filtered$Hugo_Symbol == g])
+    df[[g]] <- df$short_id %in% mutated
+  }
+  df
+}
+
+df_escc <- make_within_df(pca_escc, c("NFE2L2","NOTCH1","NOTCH3"))
+df_ac   <- make_within_df(pca_ac,   c("ERBB2","ARID1A","SMAD4"))
+
+make_within_plot <- function(df, genes, pct_var, title_main, pt_color) {
+  panels <- do.call(rbind, c(
+    list(data.frame(PC1=df$PC1, PC2=df$PC2, panel="Overview",
+                    color_by="base", is_hl=TRUE)),
+    lapply(genes, function(g) {
+      data.frame(PC1=df$PC1, PC2=df$PC2,
+                 panel    = paste0(g, "  (n=", sum(df[[g]]), ")"),
+                 color_by = ifelse(df[[g]], "mutant", "wt"),
+                 is_hl    = df[[g]])
+    })
+  ))
+  panels <- panels[order(panels$is_hl), ]
+  panels$panel <- factor(panels$panel,
+    levels = c("Overview", paste0(genes, "  (n=", sapply(genes, function(g) sum(df[[g]])), ")")))
+
+  ggplot(panels, aes(x = PC1, y = PC2)) +
+    geom_point(data = subset(panels, panel == "Overview"),
+               color = pt_color, size = 2, alpha = 0.7) +
+    geom_point(data = subset(panels, panel != "Overview" & color_by == "wt"),
+               color = "grey82", size = 1.5, alpha = 0.5) +
+    geom_point(data = subset(panels, panel != "Overview" & color_by == "mutant"),
+               color = pt_color, size = 3.5, alpha = 0.95) +
+    facet_wrap(~ panel, nrow = 1) +
+    labs(x = paste0("PC1 (", pct_var[1], "%)"),
+         y = paste0("PC2 (", pct_var[2], "%)"),
+         title = title_main) +
+    theme_bw(base_size = 11) +
+    theme(strip.text       = element_text(face = "bold"),
+          strip.background = element_rect(fill = "grey95"),
+          plot.title       = element_text(face = "bold", color = pt_color))
+}
+
+make_within_plot(df_escc, c("NFE2L2","NOTCH1","NOTCH3"), escc_var, "Within ESCC", "steelblue") /
+make_within_plot(df_ac,   c("ERBB2","ARID1A","SMAD4"),   ac_var,   "Within AC",   "firebrick")
+```
+
+None of the mutations create a visible sub-cluster — the coloured dots are spread all over. This means the biggest difference in gene expression is between ESCC and AC as a whole, not between mutated and non-mutated patients within each subtype.
+
+---
+
+## SP4.6 — Do Driver Mutations Change Target Gene Expression?
+
+For each of Konsti's top driver genes, we split patients into mutant vs wildtype and compare expression of known downstream targets using Wilcoxon tests.
+
+```{r}
+# target genes whose expression should change if the driver mutation has an effect
+driver_targets <- list(
+  TP53   = c("CDKN1A", "MDM2", "BAX", "GADD45A", "BBC3"),
+  NFE2L2 = c("NQO1", "HMOX1", "GCLM", "GCLC", "TXNRD1"),
+  PIK3CA = c("AKT1", "MTOR", "RPS6KB1", "EIF4EBP1", "PTEN"),
+  ARID1A = c("EZH2", "CDKN1A", "CCND1", "MYC", "TP63"),
+  NOTCH1 = c("HES1", "HEY1", "HEY2", "MYC", "CCND1")
+)
+```
+
+```{r}
+# for each driver gene, figure out which patients are mutated
+all_pts <- colnames(tpm_ext)
+
+mut_status <- lapply(names(driver_targets), function(gene) {
+  mutated_pts <- maf_filtered$patient_12[maf_filtered$Hugo_Symbol == gene]
+  all_pts %in% mutated_pts
+})
+names(mut_status) <- names(driver_targets)
+
+for (g in names(mut_status)) {
+  cat(g, ": mutated in", sum(mut_status[[g]]), "of", length(mut_status[[g]]), "patients\n")
+}
+```
+
+```{r}
+# run Wilcoxon tests for each driver-target pair
+results_driver <- do.call(rbind, lapply(names(driver_targets), function(driver) {
+  is_mutant <- mut_status[[driver]]
+
+  do.call(rbind, lapply(driver_targets[[driver]], function(tgt) {
+    eid <- gene_info$gene_id[gene_info$gene_name == tgt]
+    eid <- eid[eid %in% rownames(tpm_ext)]
+    if (length(eid) == 0) return(NULL)
+    eid <- eid[1]
+
+    expr <- log2(tpm_ext[eid, ] + 1)
+    mut_expr <- expr[is_mutant]
+    wt_expr  <- expr[!is_mutant]
+    if (length(mut_expr) < 5 || length(wt_expr) < 5) return(NULL)
+
+    wt <- wilcox.test(mut_expr, wt_expr)
+
+    data.frame(
+      Driver   = driver,
+      Target   = tgt,
+      log2FC   = mean(mut_expr) - mean(wt_expr),
+      p_value  = wt$p.value,
+      n_mutant = sum(is_mutant),
+      n_wt     = sum(!is_mutant)
+    )
+  }))
+}))
+
+results_driver$p_adj <- p.adjust(results_driver$p_value, method = "BH")
+results_driver$sig   <- results_driver$p_adj < 0.05
+results_driver$Driver <- factor(results_driver$Driver, levels = names(driver_targets))
+
+results_driver[order(results_driver$p_adj), ]
+```
+
+```{r fig.width=14, fig.height=5}
+ggplot(results_driver, aes(x = Target, y = log2FC, color = sig, size = -log10(p_adj + 1e-10))) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey60") +
+  geom_point(alpha = 0.85) +
+  facet_wrap(~ Driver, scales = "free_x", nrow = 1) +
+  scale_color_manual(
+    values = c("TRUE" = "firebrick", "FALSE" = "grey60"),
+    labels = c("TRUE" = "p_adj < 0.05", "FALSE" = "n.s.")
+  ) +
+  scale_size_continuous(range = c(2, 7)) +
+  labs(
+    x     = NULL,
+    y     = "log2 fold change (mutant vs wildtype)",
+    color = "Significance",
+    size  = expression(-log[10](p[adj]))
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    axis.text.x      = element_text(angle = 45, hjust = 1),
+    strip.background = element_rect(fill = "grey95"),
+    strip.text       = element_text(face = "bold"),
+    legend.position  = "right"
+  )
+```

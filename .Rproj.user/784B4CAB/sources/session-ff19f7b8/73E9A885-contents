@@ -1,0 +1,184 @@
+---
+title: "Overview2"
+output: html_document
+---
+# Subproject 4: ESCC vs EAC
+## SP4.1 — TMB and Expression PCA
+###Getting started
+
+Getting a mutation summary per patient from the MAF object and looking at the basic stats. Then splitting patients into high and low TMB, using the median as cutoff because the distribution is skewed.
+```{r}
+library(maftools)
+esca_maf <- read.maf(maf = maf_data)
+
+sample_summary <- as.data.frame(getSampleSummary(esca_maf))
+
+mean(sample_summary$total)
+median(sample_summary$total)
+sd(sample_summary$total)
+
+median_TMB <- median(sample_summary$total)
+sample_summary$TMB_group <- ifelse(sample_summary$total >= median_TMB, "High", "Low")
+table(sample_summary$TMB_group)
+```
+
+Now we look at the TPM matrix (genes x samples). There are more samples here than there are patients in the MAF data, which means some patients have multiple samples.
+
+```{r}
+dim(tpm_matrix)
+colnames(tpm_matrix)
+```
+
+### matching TPM- and MAF Patients
+
+Looking at the barcodes, the first 12 characters are the same for MAF and TPM while the endings differ. Those first 12 characters identify the patient, so we shorten both to 12 characters to match them up. We end up with 198 TPM IDs, 185 MAF IDs, and 183 in common.
+
+```{r}
+tpm_ID <- substr(colnames(tpm_matrix), 1, 12)
+TMB_ID <- substr(sample_summary$Tumor_Sample_Barcode, 1, 12)
+length(tpm_ID)
+length(TMB_ID)
+intersection <- intersect(tpm_ID, TMB_ID)
+length(intersection)
+```
+
+Next we put all unique IDs into one overview, flag whether each appears in the MAF and/or TPM data, and add the sample type from positions 14 to 15 of the barcode (11 = normal, 06 = metastatic, otherwise tumor).
+
+```{r}
+tpm_ID <- substr(colnames(tpm_matrix), 1, 12)
+TMB_ID <- substr(sample_summary$Tumor_Sample_Barcode, 1, 12)
+
+all_IDs <- union(tpm_ID, TMB_ID)
+overview_IDs <- data.frame(ID = all_IDs)
+overview_IDs$MAF <- ifelse(overview_IDs$ID %in% TMB_ID, "yes", "woMAF")
+overview_IDs$TPM <- ifelse(overview_IDs$ID %in% tpm_ID, "yes", "woTPM")
+
+position <- match(overview_IDs$ID, tpm_ID)
+full_barcode <- colnames(tpm_matrix)[position]
+overview_IDs$sample_type <- substr(full_barcode, 14, 15)
+overview_IDs$sample_type <- ifelse(overview_IDs$sample_type == "11", "normal",
+                             ifelse(overview_IDs$sample_type == "06", "metastatic", "tumor"))
+
+overview_IDs <- overview_IDs[order(overview_IDs$MAF == "woMAF", overview_IDs$TPM == "woTPM"),]
+View(overview_IDs)
+```
+
+```{r}
+full_barcodes <- colnames(tpm_matrix)
+dups_table <- data.frame(
+  full_ID = full_barcodes,
+  short_ID = substr(full_barcodes, 1, 12),
+  type = substr(full_barcodes, 14, 15)
+)
+
+dup_IDs <- names(table(dups_table$short_ID)[table(dups_table$short_ID) > 1])
+
+dups_table <- dups_table[dups_table$short_ID %in% dup_IDs, ]
+dups_table <- dups_table[order(dups_table$short_ID), ]
+dups_table
+```
+
+A short summary of the counts across both data layers.
+
+```{r}
+summary_table <- data.frame(
+  Category = c("MAF Patients", "TPM samples", "TPM tumour", "TPM normal", 
+               "TPM metastatic", "Matched (MAF+TPM)", "only in MAF", "only in TPM"),
+  Counts = c(185, 198, 184, 13, 1, 183, 2, 15)
+)
+summary_table
+```
+
+### Preparing the data for PCA
+
+Before running PCA both datasets need the same patients. The TPM matrix has tumor and normal samples, but we only want tumor (code 01 in positions 14 to 15 of the barcode). We then find which patients appear in BOTH MAF and TPM, and filter the TPM matrix down to those matched tumor patients.
+
+```{r}
+tumor_barcodes <- colnames(tpm_matrix)[substr(colnames(tpm_matrix), 14, 15) == "01"]
+tumor_ID <- substr(tumor_barcodes, 1, 12)
+
+matched_IDs <- intersect(tumor_ID, TMB_ID)
+length(matched_IDs)
+
+matched_tpm_cols <- tumor_barcodes[tumor_ID %in% matched_IDs]
+tpm_filtered <- tpm_matrix[, matched_tpm_cols]
+dim(tpm_filtered)
+```
+
+
+###PCA
+We run the PCA on the top 10,000 most variable genes, transpose so patients are rows, scale, and then check how much variance the first five PCs explain.
+
+```{r}
+gene_var <- apply(tpm_filtered, 1, var)
+top10000 <- names(sort(gene_var, decreasing = TRUE)[1:10000])
+tpm_top10000 <- tpm_filtered[top10000, ]
+
+tpm_t <- t(tpm_top10000)
+
+pca_result <- prcomp(tpm_t, scale. = TRUE)
+
+summary(pca_result)$importance[, 1:5]
+```
+
+Now we build a data frame with the PC1/PC2 coordinates plus the patient info we want to colour by: the TMB group from the MAF summary and the histological subtype. We use PC1 and PC2 because they capture the most variance (12.6% and 9.1%), so they give the most informative view
+
+```{r}
+pca_df <- as.data.frame(pca_result$x[, 1:2])
+pca_df$short_ID <- substr(rownames(pca_df), 1, 12)
+
+pca_df$TMB_group <- sample_summary$TMB_group[match(pca_df$short_ID,
+                    substr(sample_summary$Tumor_Sample_Barcode, 1, 12))]
+
+pca_df$subtype <- sample_metadata[["paper_Histological Type"]][
+  match( pca_df$short_ID, substr(sample_metadata$bcr_patient_barcode, 1, 12))
+]
+
+table(pca_df$subtype, useNA = "always")
+```
+
+### Plotting
+
+First we colour the patients by TMB group to see whether high- and low-TMB patients separate in expression space.
+
+```{r}
+plot(pca_df$PC1, pca_df$PC2,
+     col = ifelse(pca_df$TMB_group == "High", "red", "blue"),
+     pch = 19, cex = 0.8,
+     xlab = "PC1 (12.6%)", ylab = "PC2 (9.1%)",
+     main = "PCA colored by TMB group")
+legend("topright", legend = c("High TMB", "Low TMB"), col = c("red", "blue"), pch = 19)
+```
+
+
+To see what is actually driving the variation in expression, we put the two colourings side by side: TMB group on the left, subtype on the right.
+
+```{r}
+par(mfrow = c(1, 2))
+
+plot(pca_df$PC1, pca_df$PC2,
+     col = ifelse(pca_df$TMB_group == "High", "red", "blue"),
+     pch = 19, cex = 0.8,
+     xlab = "PC1 (11.7%)", ylab = "PC2 (7.9%)",
+     main = "Colored by TMB")
+legend("topright", legend = c("High", "Low"), col = c("red", "blue"), pch = 19)
+
+plot(pca_df$PC1, pca_df$PC2,
+     col = ifelse(pca_df$subtype == "ESCC", "darkgreen",
+           ifelse(pca_df$subtype == "AC", "orange", "grey80")),
+     pch = 19, cex = 0.8,
+     xlab = "PC1 (11.7%)", ylab = "PC2 (7.9%)",
+     main = "Colored by subtype")
+legend("topright", 
+       legend = c("ESCC", "AC", "NA"), 
+       col = c("darkgreen", "orange", "grey80"), 
+       pch = 19)
+```
+
+==> TMB doesn't separate the patients in expression space, but subtype does. ESCC and AC fall into distinct clouds along PC1, so the apparent clustering is really the subtype split showing through.
+
+Conclusion: TMB doesn't drive expression clustering
+
+
+
+

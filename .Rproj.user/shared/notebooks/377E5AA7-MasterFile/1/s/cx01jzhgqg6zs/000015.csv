@@ -1,0 +1,4 @@
+"0","legend(""topright"", "
+"0","       legend = c(""ESCC"", ""AC"", ""NA""), "
+"0","       col = c(""darkgreen"", ""orange"", ""grey80""), "
+"0","       pch = 19)"

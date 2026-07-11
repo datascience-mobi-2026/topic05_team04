@@ -1,0 +1,5 @@
+"0","top20_mutationfrequency <- c(""TP53"", ""NFE2L2"", ""PIK3CA"", ""ARID1A"", ""NOTCH1"", ""CDKN2A"", ""SMAD4"", ""KMT2D"", ""ERBB2"", ""SMARCA4"", ""NOTCH3"", ""FAT3"", ""FAT4"", ""EP300"", ""CDH11"", ""KMT2C"", ""ERBB4"", ""ASXL3"", ""PRKDC"", ""SPTA1"")"
+"0","library(maftools)"
+"0","maf_data <- readRDS(""maf_data.rds"")"
+"2","Error in gzfile(file, ""rb"") : cannot open the connection
+"

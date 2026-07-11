@@ -1,0 +1,4 @@
+"0","# heatmap of top 50 DEGs, ESCC patients first then EAC"
+"0","heatmap_matrix <- tpm_filtered[top_genes, c(escc_barcodes, eac_barcodes)]"
+"2","Error: object 'top_genes' not found
+"

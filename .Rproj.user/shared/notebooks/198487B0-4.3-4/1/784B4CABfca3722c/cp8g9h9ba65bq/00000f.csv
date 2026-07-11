@@ -1,0 +1,17 @@
+"0","# figure out which columns are patient barcodes"
+"0","gistic_info_cols <- c(""Gene.Symbol"", ""Locus.ID"", ""Cytoband"")"
+"0","gistic_pt_cols   <- colnames(gistic_thresholdedbygene)["
+"0","  !colnames(gistic_thresholdedbygene) %in% gistic_info_cols"
+"0","]"
+"0",""
+"0","# clean up barcodes: dots to dashes, trim to 12 chars"
+"0","gistic_pts_12 <- substr(gsub(""\\."", ""-"", gistic_pt_cols), 1, 12)"
+"0",""
+"0","# filter to pathway genes only"
+"0","gistic_pw <- gistic_thresholdedbygene["
+"0","  gistic_thresholdedbygene$Gene.Symbol %in% all_pw_genes,"
+"0","  c(""Gene.Symbol"", gistic_pt_cols)"
+"0","]"
+"2","Error in h(simpleError(msg, call)) : 
+  error in evaluating the argument 'table' in selecting a method for function '%in%': object 'all_pw_genes' not found
+"

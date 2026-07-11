@@ -1,0 +1,51 @@
+---
+title: "CNV data overview"
+output: html_document
+date: "2026-04-29"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+cnv_data <- readRDS("cnv_data.rds")
+```
+
+```{r}
+dim(cnv_data)
+head(cnv_data)
+colnames(cnv_data)
+```
+
+Erklärung der Zeilen:
+GDC_Aliquot -> Eindeutige TCGA-ID der Tumorprobe (Aliquot UUID). Identifiziert den Patienten/Tumor exakt. Ermöglicht Matching mit anderen Daten (RNA-Seq, Klinik)
+
+Chromosome -> Chromosomen-Nummer (1–22, X, Y). Zeigt, auf welchem Chromosom das Segment liegt.
+
+Start -> Start-Position des Segments in Basen. Beginn der CNV-Region.
+
+End -> End-Position des Segments. Länge = End - Start + 1 (kann Mb umfassen).
+
+Num_Probes -> Anzahl der SNP-Probes/Array-Spots, die das Segment unterstützen.Zeigt Segment-Reliabilität. (Dieses Segment basiert auf N solcher Messpunkte zwischen Start und End.Bei > 50 ist es zuverlässig, bei <10 unzuverlässig)
+
+Segment_Mean -> Segment_Mean ist der arithmetische Mittelwert der log2(Copy Number Ratio) aller Probes/Reads innerhalb eines CNV-Segments.
+Formel: Segment_Mean = average[log₂(Tumor_CN / Normal_CN)] über alle Probes im Segment 
+•	Tumor_CN: Geschätzte Kopienzahl im Tumor (aus Signalintensität)
+•	Normal_CN: Referenz (diploid = 2 Kopien)
+•	log₂: Log-Skala zentriert um 0 für Normalzustand
+Aussage/ Interpretation: 
+	•	Amplifikation: > +0.2 bis +0.3
+	•	Deletion: < -0.2 bis -0.4
+	•	Neutral: -0.2 bis +0.2
+
+Sample -> Kurz-ID oder Label der Probe (oft abgeleitet von GDC_Aliquot). Für einfache Identifikation.
+
+
+```{r}
+install.packages("DT")
+library(DT)
+
+datatable(cnv_data[1:5, 1:6])
+```
+

@@ -1,0 +1,180 @@
+---
+title: "TMP data overview"
+output: html_document
+---
+
+Install packages, to visualize data:
+```{r}
+install.packages("DT")
+library(DT)
+```
+
+Summary of assays in data_se (only tpm_unstrand actually relevant):
+```{r}
+assayNames(data_se)
+```
+
+Summary of rowData (metadata about genes, i.e. Gene ID, coding/non-coding etc.):
+```{r}
+rowData(data_se[1:3,])
+```
+
+Summary of colData (metadata about patients, identical with sample_metadata):
+```{r}
+colData(data_se)[1:3, 1:8]
+```
+Patient-metadata-categories:
+```{r}
+colnames(colData(data_se))
+```
+
+Alcohol:
+```{r}
+colData(data_se)$alcohol_history
+sum(is.na(colData(data_se)$alcohol_history))
+```
+```{r}
+colData(data_se)$alcohol_days_per_week
+sum(is.na(colData(data_se)$alcohol_days_per_week))
+```
+
+Smoking:
+```{r}
+colData(data_se)$tobacco_smoking_status
+sum(is.na(colData(data_se)$tobacco_smoking_status))
+```
+```{r}
+colData(data_se)$alcohol_drinks_per_day
+```
+
+
+Number of NAs for metadata categories:
+```{r}
+apply(colData(data_se), 2, function(x) sum(is.na(x)))
+```
+Vital status:
+```{r}
+colData(data_se)[colData(data_se)$tissue_type == "Tumor",]$vital_status
+sum(colData(data_se)[colData(data_se)$tissue_type == "Tumor",]$vital_status == "Alive")
+sum(colData(data_se)[colData(data_se)$tissue_type == "Tumor",]$vital_status == "Dead")
+```
+
+TPM-Matrix (Transcripts per Million):
+Rows --> 60 660 genes
+Columns --> Samples, i.e. patients
+
+```{r}
+dim(tpm_matrix)
+```
+
+```{r}
+head(tpm_matrix)
+```
+
+```{r}
+tpm_matrix[1:10, 1:3]
+```
+
+```{r}
+rownames(tpm_matrix)[1:10]
+```
+
+```{r}
+colnames(tpm_matrix)[1:10]
+```
+
+```{r}
+sum(is.na(tpm_matrix))
+```
+
+Maximum value:
+```{r}
+max(tpm_matrix)
+row_maxes <- apply(tpm_matrix, 1, max)
+max(row_maxes)
+which.max(row_maxes)
+```
+
+```{r}
+col_maxes <- apply(tpm_matrix, 2, max)
+max(col_maxes)         
+which.max(col_maxes)
+```
+
+```{r}
+sample_metadata[186, 12:15]
+```
+
+```{r}
+datatable(tpm_matrix[1:5, 1:4])
+```
+
+Match rows with gene names:
+```{r}
+tp53_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "TP53"]
+tp53_id
+tpm_matrix[tp53_id, 1:5]
+```
+```{r}
+tert_id <- rownames(rowData(data_se))[rowData(data_se)$gene_name == "TERT"]
+tert_id
+tpm_matrix[tert_id, 1:5]
+```
+Highest single value for an expressed gene:
+```{r}
+max(tpm_matrix)
+row_maxes <- apply(tpm_matrix, 1, max)
+max(row_maxes)
+max_singlegene <- which.max(row_maxes)
+
+rowData(data_se)$gene_name[max_singlegene]
+```
+--> Pepsinogen C (Digestion enzyme, associated with gastric/esophageal cancer)
+
+Highest mean value for a gene:
+```{r}
+row_means <- apply(tpm_matrix, 1, mean)
+max(row_means)
+max_meangene <- which.max(row_means)
+
+rowData(data_se)$gene_name[max_meangene]
+```
+--> Mitochondrially Encoded Cytochrome C Oxidase I Gene
+
+Tumor vs. normal samples:
+```{r}
+colData(data_se)$tissue_type
+sum(colData(data_se)$tissue_type == "Tumor")
+sum(colData(data_se)$tissue_type == "Normal")
+```
+
+```{r}
+colData(data_se)$race
+sum(colData(data_se)$race == "white")
+sum(colData(data_se)$race == "asian")
+```
+
+```{r}
+sum(is.na(colData(data_se)$days_to_death))
+sum(colData(data_se)$vital_status == "Alive")
+sum(colData(data_se)$vital_status == "Dead")
+colData(data_se)$days_to_death
+```
+
+```{r}
+library(ggplot2)
+
+days_death <- colData(data_se)$days_to_death
+days_death_clean <- days_death[!is.na(days_death)]
+
+df <- data.frame(days_to_death = days_death_clean)
+
+ggplot(df, aes(x = days_to_death)) +
+  geom_histogram(binwidth = 100, fill = "lightblue", color = "white") +
+  labs(
+    title = "Distribution of Days to Death in TCGA-ESCA",
+    x = "Days to Death",
+    y = "Number of Patients"
+  ) +
+  theme_minimal()
+```

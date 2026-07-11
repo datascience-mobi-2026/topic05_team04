@@ -1,0 +1,35 @@
+"0",""
+"0","esca_maf <- read.maf(maf = maf_data)"
+"1","-Validating
+"
+"1","-Silent variants: 7607"
+"1"," "
+"1","
+"
+"1","-Summarizing
+"
+"1","--Possible FLAGS among top ten genes:
+"
+"1","  TTN
+"
+"1","  MUC16
+"
+"1","  SYNE1
+"
+"1","  FLG
+"
+"1","  HMCN1
+"
+"1","-Processing clinical data
+"
+"1","--Missing clinical data
+"
+"1","-Finished in"
+"1"," "
+"1","0.989s elapsed (0.995s cpu)"
+"1"," "
+"1","
+"
+"0","scna_data <- gistic_allbygene"
+"0",""
+"0","somaticInteractions(maf=esca_maf, genes=top20_mutationfrequency) "

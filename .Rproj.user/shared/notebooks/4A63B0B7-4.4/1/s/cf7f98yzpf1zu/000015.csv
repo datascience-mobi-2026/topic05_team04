@@ -1,0 +1,8 @@
+"0",""
+"0","top1000_expr <- results_ttest |>"
+"0","  arrange(p_value) |>"
+"0","  head(40) |>"
+"0","  arrange(p_value)"
+"2","Error in h(simpleError(msg, call)) : 
+  error in evaluating the argument 'x' in selecting a method for function 'head': object 'results_ttest' not found
+"

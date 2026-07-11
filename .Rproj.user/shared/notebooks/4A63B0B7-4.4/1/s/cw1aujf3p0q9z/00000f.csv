@@ -1,0 +1,10 @@
+"0","gene_symbols <- gistic_thresholdedbygene$Gene.Symbol"
+"0","gene_data <- getBM("
+"0","  attributes = c(""hgnc_symbol"", ""chromosome_name"", ""start_position"", ""gene_biotype""),"
+"0","  filters = ""hgnc_symbol"","
+"0","  values = gene_symbols,"
+"0","  mart = mart"
+"0",")"
+"2","Error in getBM(attributes = c(""hgnc_symbol"", ""chromosome_name"", ""start_position"",  : 
+  could not find function ""getBM""
+"

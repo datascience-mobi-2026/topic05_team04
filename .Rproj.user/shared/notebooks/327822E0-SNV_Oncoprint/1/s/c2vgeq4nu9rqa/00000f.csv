@@ -1,0 +1,14 @@
+"0","library(TCGAbiolinks)"
+"0","library(DT)"
+"0","library(tidyr) "
+"0","library(dplyr)"
+"0","library(maftools)"
+"0","library(RTCGAToolbox)"
+"0","library(SummarizedExperiment)"
+"0",""
+"0","#FILTERN NACH DEN GENEN DIE AUCH BEI MAF DATEN VERWENDET WURDEN"
+"0","gistic_matrix <- gistic_thresholdedbygene"
+"0","gistic_filtered <- gistic_matrix[gistic_matrix$`Gene.Symbol` %in% top20_mutationfrequency, ]"
+"2","Error in h(simpleError(msg, call)) : 
+  error in evaluating the argument 'table' in selecting a method for function '%in%': object 'top20_mutationfrequency' not found
+"
