@@ -1,94 +1,16 @@
 ---
 title: "Project 5"
-output:
-  pdf_document:
-    latex_engine: xelatex
+output: html document
 mainfont: "Helvetica"
 ---
 
-```{r setup, include=FALSE}
-#Daten laden:
-knitr::opts_chunk$set(
-  echo = FALSE,      
-  warning = FALSE,   
-  message = FALSE,  
-  fig.align = "center",
-  fig.width = 6,
-  fig.height = 3
-)
-library(TCGAbiolinks)
-library(GSVA)
-library(msigdbr)
-library(ggplot2)
-
-if (!require("BiocManager", quietly = TRUE))
-  install.packages("BiocManager")
-BiocManager::install(c("TCGAbiolinks", "maftools", "SummarizedExperiment"))
-
-library(TCGAbiolinks)
-library(maftools)
-library(SummarizedExperiment)
-
-project <- "TCGA-ESCA" 
-query_maf <- GDCquery(
-  project = project,
-  data.category = "Simple Nucleotide Variation",
-  access = "open", 
-  data.type = "Masked Somatic Mutation",
-  workflow.type = "Aliquot Ensemble Somatic Variant Merging and Masking"
-)
-
-GDCdownload(query_maf)
-maf_data <- GDCprepare(query_maf)
-
-query_cnv <- GDCquery(
-  project = project,
-  data.category = "Copy Number Variation",
-  access = "open",
-  data.type = "Masked Copy Number Segment"
-)
-
-GDCdownload(query_cnv)
-cnv_data <- GDCprepare(query_cnv)
-
-query <- GDCquery(
-  project = project, 
-  data.category = "Transcriptome Profiling", 
-  data.type = "Gene Expression Quantification", 
-  workflow.type = "STAR - Counts"
-) 
-
-GDCdownload(query)
-data_se <- GDCprepare(query)
-
-tpm_matrix <- assay(data_se, "tpm_unstrand")
-
-sample_metadata <- colData(data_se)
-BiocManager::install("RTCGAToolbox")
-library(RTCGAToolbox)
-
-
-getFirehoseDatasets()
-getFirehoseRunningDates(last = 3)
-getFirehoseAnalyzeDates(last = 3)
-
-lastAnalyseDate <- getFirehoseAnalyzeDates(1)
-
-gistic <- getFirehoseData(
-  dataset = "ESCA",
-  gistic2Date = lastAnalyseDate,
-  GISTIC = TRUE
-)
-
-gistic_allbygene <- getData(gistic, type = "GISTIC", platform = "AllByGene")
-gistic_thresholdedbygene <- getData(gistic, type = "GISTIC", platform = "ThresholdedByGene")
-```
-
 # Subproject 5 (Survival Analysis)
 
-## 5.1 Define function for Logrank-Test and Kaplan-Meier-Plot:
+## 5.1 Define Function for Logrank-Test and Kaplan-Meier-Plot:
 
 Patients are divided into two groups based on features like expression/mutation of a gene or clinical data. The survival of both groups is plotted over time, accounting for the last checkup date of a patient (censored values). Additionally, a Logrank-Test is performed in order to quantify whether a difference in survival is statistically significant or random.
+
+Define general functions for Logrank-Test and Kaplan-Meier:
 
 ```{r}
 # Define general functions:
@@ -197,27 +119,20 @@ for (i in events_clean1) {
      prob_value <- prob_value * (1 - (dead / at_risk)) 
      at_risk <- at_risk - dead
      for (k in 1:dead) {
-          surv_prob1[[length(surv_prob1) + 1]] <- prob_value
-        }
-  }
+          surv_prob1[[length(surv_prob1) + 1]] <- prob_value}}
   if (i %in% lk_al_clean1) {
      lk <- sum(lk_al_clean1 == i)
      at_risk <- at_risk - lk
      for (k in 1:lk) {
-          censoring1[[length(censoring1) + 1]] <- prob_value
-        }
-  }
-}
+          censoring1[[length(censoring1) + 1]] <- prob_value}}}
 
 df_surv1 <- data.frame(
   days_death = unlist(ddd_ordered1),
-  survival = unlist(surv_prob1)
-)
+  survival = unlist(surv_prob1))
 
 df_cen1 <- data.frame(
     censoring = unlist(censoring1),
-    days_cen = unlist(lk_al_sorted1)
-)
+    days_cen = unlist(lk_al_sorted1))
 
 surv_prob2 <- list()
 censoring2 <- list()
@@ -229,27 +144,20 @@ for (i in events_clean2) {
      prob_value <- prob_value * (1 - (dead / at_risk)) 
      at_risk <- at_risk - dead
      for (k in 1:dead) {
-          surv_prob2[[length(surv_prob2) + 1]] <- prob_value
-        }
-  }
+          surv_prob2[[length(surv_prob2) + 1]] <- prob_value}}
   if (i %in% lk_al_clean2) {
      lk <- sum(lk_al_clean2 == i)
      at_risk <- at_risk - lk
      for (k in 1:lk) {
-          censoring2[[length(censoring2) + 1]] <- prob_value
-        }
-  }
-}
+          censoring2[[length(censoring2) + 1]] <- prob_value}}}
 
 df_surv2 <- data.frame(
   days_death = unlist(ddd_ordered2),
-  survival = unlist(surv_prob2)
-)
+  survival = unlist(surv_prob2))
 
 df_cen2 <- data.frame(
     censoring = unlist(censoring2),
-    days_cen = unlist(lk_al_sorted2)
-)
+    days_cen = unlist(lk_al_sorted2))
 
 result <- km_group_logrank(group1, group2, group_category)
 stat1   <- result["chisquared"]
@@ -269,13 +177,11 @@ ggplot() +
     x = max(c(df_surv1$days_death, df_surv2$days_death)) * 0.5,
     y = 87,
     label = paste0(
-      "Log-rank test\n",
+      "Logrank test\n",
       "\u03C7² = ", round(stat1, 2),
-      "\np = ", signif(p_value, 3)
-    ),
+      "\np = ", signif(p_value, 3)),
     hjust = 0,
-    size = 3
-  ) +
+    size = 3) +
   labs(title = paste0("Kaplan-Meier Curves: ", group_category), 
        x = "Days", 
        y = "Survival probability", 
@@ -283,47 +189,39 @@ ggplot() +
 
   scale_y_continuous(
     limits = c(0, 100),
-    breaks = seq(0, 100, 20)
-  ) +
+    breaks = seq(0, 100, 20)) +
   
   theme_classic(base_size = 20) +
   theme(
     plot.title = element_text(
       hjust = 0.5,
       face = "bold",
-      size = 12
-    ),
+      size = 12),
     axis.title = element_text(
       size = 7,
-      face = "bold"
-    ),
+      face = "bold"),
     axis.text = element_text(
       size = 7,
-      color = "black"
-    ),
+      color = "black"),
     legend.position = c(0.82, 0.82),
     legend.background = element_blank(),
     legend.key = element_blank(),
     legend.title = element_text(
       size = 7,
-      face = "bold"
-    ),
+      face = "bold"),
     legend.text = element_text(
-      size = 7
-    )
-  )
-}
+      size = 7))}
 ```
 
-Test function using weight as a parameter:
+Test function using cancer stage as a parameter:
+
 ```{r}
-high_weight <- which(tumor_metadata$paper_MutationRate > median(tumor_metadata$paper_MutationRate, na.rm = TRUE))
-low_weight <- which(tumor_metadata$paper_MutationRate < median(tumor_metadata$paper_MutationRate, na.rm = TRUE))
-group_category <- "Weight"
-km_group(high_weight, low_weight, group_category, "High", "Low")
+low_stage <- which(tumor_metadata$`paper_Pathologic stage` %in% c("Ia", "IA", "IB", "IIa", "IIA", "IIb", "IIB"))
+high_stage <- which(tumor_metadata$`paper_Pathologic stage` %in% c("iIIA", "IIIA", "IIIb", "IIIB", "IIIc", "IIIC", "IV"))
+km_group(low_stage, high_stage, "Cacncer Stage", "Low (I-II)", "High (III+)") 
 ```
 
-As expected, heavier patients have a significantly worse survival prognosis compared to less heavy patients. So we see that our self-implemented function works.
+As expected, patients with a progressed stage have a significantly worse survival prognosis compared to patients in early stage. So we see that our self-implemented function works.
 
 We can now build further functions from the implemented functions, in order to investigate the impact of gene expression, SNVs, and sCNAs. In each case, patients have to be divided into two subgroups. For expression- and sCNA-data, this is done by taking the upper and lower quartile of patients for the expression/copy number status of a specific gene. For SNVs, we split the groups by whether the sample shows an SNV mutation or not for the investigated gene.
 
@@ -535,13 +433,11 @@ for (i in events_clean2) {
 
 df_surv2 <- data.frame(
   days_death = unlist(ddd_ordered2),
-  survival = unlist(surv_prob2)
-)
+  survival = unlist(surv_prob2))
 
 df_cen2 <- data.frame(
     censoring = unlist(censoring2),
-    days_cen = unlist(lk_al_sorted2)
-)
+    days_cen = unlist(lk_al_sorted2))
 
 observed1 <- 0
 expected1 <- 0
@@ -569,41 +465,35 @@ for (i in events_all) {
   at_risk1 <- at_risk1 - dead1 - cen1
   at_risk2 <- at_risk2 - dead2 - cen2
 }
-
 stat1   <- (observed1 - expected1)^2 / variance
 p_value <- pchisq(stat1, df = 1, lower.tail = FALSE)
 color_values <- c("orange", "darkgreen")
 names(color_values) <- c("ESCC", "EAC")
+
 ggplot() +
   geom_step(
     data = df_surv1,
     aes(x = days_death, y = survival, color = "EAC"),
     linewidth = 1.1,
-    direction = "hv"
-  ) +
+    direction = "hv") +
   geom_point(
     data = df_cen1,
     aes(x = days_cen, y = censoring),
     shape = "I",
     size = 2.5,
-    color = "black"
-  ) +
+    color = "black") +
   geom_step(
     data = df_surv2,
     aes(x = days_death, y = survival, color = "ESCC"),
     linewidth = 1.1,
-    direction = "hv"
-  ) +
+    direction = "hv") +
   geom_point(
     data = df_cen2[1:27, ],
     aes(x = days_cen, y = censoring),
     shape = "I",
     size = 2.5,
-    color = "black"
-  ) +
-
+    color = "black") +
   scale_color_manual(values = color_values) +
-
   annotate(
     "text",
     x = max(c(df_surv1$days_death, df_surv2$days_death)) * 0.5,
@@ -611,40 +501,34 @@ ggplot() +
     label = paste0(
       "Log-rank test\n",
       "\u03C7² = ", round(stat1, 2),
-      "\np = ", signif(p_value, 3)
-    ),
+      "\np = ", signif(p_value, 3)),
     hjust = 0,
-    size = 4
-  ) +
-
+    size = 4) +
   labs(
     title = paste("Kaplan-Meier Survival Curves: EAC vs. ESCC"),
     x = "Time (days)",
     y = "Survival probability (%)",
-    color = "Cancer type"
-  ) +
-
+    color = "Cancer type") +
   scale_y_continuous(
     limits = c(0, 100),
-    breaks = seq(0, 100, 20)
-  ) +
-
+    breaks = seq(0, 100, 20)) +
   theme_classic(base_size = 14) +
   theme(
     plot.title = element_text(face = "bold", size = 14),
     axis.text = element_text(color = "black"),
     legend.position = c(0.82, 0.82),
     legend.background = element_blank(),
-    legend.key = element_blank()
-  )
+    legend.key = element_blank())
 ```
+
 The Kaplan-Meier-Plot confirms the observation that EAC seems to have a worse survival rate compared to ESCC. This is contradictory to larger epidemiological studies which show a better survival prognosis in EAC compared to ESCC (Loew et al., 2024).
 
-## 5.3 Pathway analysis, TMB, and chromosomal instability - impact on survival
+## 5.3 Pathway Analysis, TMB, and Chromosomal Instability - Impact on Survival
 
 We will now investigate whether the enrichment of certain pathways might have a positive or negative impact on survival in certain patients samples. We will take the definition of genes belonging to a pathway from the GSVA library. Then we will look at how dividing patients into two subgroups by TMB and chromosomal instability might show a difference in survival prognosis between them.
 
 Pathway analysis before FDR correction:
+
 ```{r}
 if (!requireNamespace("GSVA", quietly = TRUE)) {
     BiocManager::install("GSVA")}
@@ -693,7 +577,9 @@ ggplot(df_gsva, aes(x = pathway, y = pvalue, fill = pvalue < 0.05)) +
     axis.text.x = element_text(angle = 90, hjust = 1, vjust = 1, face = "bold", size = 8)
   )
 ```
+
 Pathway analysis after FDR correction:
+
 ```{r}
 ggplot(df_gsva, aes(x = pathway, y = p_adj, fill = p_adj < 0.05)) +
   geom_bar(stat = "identity", width = 0.7) +
@@ -707,8 +593,8 @@ ggplot(df_gsva, aes(x = pathway, y = p_adj, fill = p_adj < 0.05)) +
   )
 ```
 
-We see that after FDR correction, no single pathway is significant for survival.
-We now test how tumor mutational burden influences survival:
+We see that after FDR correction, no single pathway is significant for survival. We now test how tumor mutational burden influences survival:
+
 ```{r}
 tmb <- as.data.frame(table(maf_data$Tumor_Sample_Barcode))
 colnames(tmb) <- c("sample", "n_mutations")
@@ -740,7 +626,7 @@ km_group(group1_cin, group2_cin, "Chromosomal Instability", "High", "Low")
 
 We also don't see any significant association with negative/positive survival prognosis.
 
-## 5.4 Gene expression and survival
+## 5.4 Gene Expression and Survival
 
 We can now check the impact on survival of certain overexpressed genes, that we have identified from the Volcano-Plot in subproject 3:
 
@@ -760,7 +646,7 @@ df_kmgenes
 
 Of the over-/underexpressed genes, none have a statistically significant impact on survival (p\>0.05).
 
-## 5.5 SNVs and survival
+## 5.5 SNVs and Survival
 
 Patients are now again divided into two groups, this time based on whether their cancer genome exhibits a specific SNV mutation. We perform the same analysis among the two groups like in 5.1. Since only the top 2-3 frquently mutated genes from the oncoplot allow for a relatively even split of the patients into two groups, weill only perform this test for TP53 and . Since we also want to investigate clinical features such as subtype or cancer stage, we will define a general function to perform Kaplan-Meier-Analysis and Logrank tests on any definition of patient soubgroups:
 
@@ -777,9 +663,10 @@ for (gene in snv_genes) {
 rownames(df_km_snvs) <- NULL
 df_km_snvs
 ```
+
 None of the most frequently mutated genes from the oncoprint show significant impact on survival.
 
-## 5.6 sCNAs and survival
+## 5.6 sCNAs and Survival
 
 We will now also look at some of the most frequently amplified/deleted genes, as identified in the oncoprint, and investigate their impact on survival.
 
@@ -797,11 +684,12 @@ rownames(df_km_scnas) <- NULL
 df_km_scnas
 ```
 
-## 5.7 Genome-wide sCNA analysis
+## 5.7 Genome-Wide sCNA Analysis
 
 Since we know from Project 1 that copy number status of adjacent genes often correlates, we can perform a genome-wide analysis of copy number status impact on survival. We will perform Logrank-Tests based on copy number status (km_scna_logrank), and plot the results over all chromosomes. We will aslo take into consideration the direction, meaning whether a gene positively or negatively influences survival. Because of the correlation of adjacent genes, there is a so-called linkage equilibrium in the tests we are performing, meaning the tests are not independent from each other. We can therefore neglect FDR-correction, which will provide us with more useful results that might give us insight into SVs with significant impact on survival.
 
-Compute the genome-wide plot:
+Compute the genome-wide plot (this really takes a while):
+
 ```{r}
 library(biomaRt)
 mart <- useMart("ensembl", dataset = "hsapiens_gene_ensembl",
@@ -811,43 +699,36 @@ gene_data <- getBM(
   attributes = c("hgnc_symbol", "chromosome_name", "start_position", "gene_biotype"),
   filters = "hgnc_symbol",
   values = gene_symbols,
-  mart = mart
-)
+  mart = mart)
 gene_data <- gene_data[gene_data$chromosome_name %in% c(as.character(1:22), "X") &
                        gene_data$gene_biotype == "protein_coding", ]
 
 chr_order <- c(as.character(1:22), "X")
 chr_sizes <- tapply(gene_data$start_position, gene_data$chromosome_name, max, na.rm = TRUE)
 chr_sizes <- chr_sizes[chr_order]
-chr_offsets <- c(0, cumsum(as.numeric(chr_sizes[-length(chr_sizes)])))
-names(chr_offsets) <- chr_order
+chr_leftend <- c(0, cumsum(as.numeric(chr_sizes[-length(chr_sizes)])))
+names(chr_leftend) <- chr_order
 
-#Performing test:
 scna_results <- sapply(gene_data$hgnc_symbol, function(g) {
-  tryCatch(km_scna_logrank(g), error = function(e) c(p = NA_real_, direction = NA_real_))
-})
+  tryCatch(km_scna_logrank(g), error = function(e) c(p = NA_real_, direction = NA_real_))})
 
 results_genome <- data.frame(
   gene      = gene_data$hgnc_symbol,
   chr       = gene_data$chromosome_name,
   position  = gene_data$start_position,
   p_value   = scna_results["p", ],
-  direction = scna_results["direction", ]
-)
+  direction = scna_results["direction", ])
 
 results_genome <- results_genome[!is.na(results_genome$p_value), ]
-results_genome$genome_pos <- results_genome$position + chr_offsets[results_genome$chr]
+results_genome$genome_pos <- results_genome$position + chr_leftend[results_genome$chr]
 
 results_genome$color_group <- ifelse(
   results_genome$p_value >= 0.05, "Not significant",
-  ifelse(results_genome$direction == 1, "Worse survival", "Better survival")
-)
+  ifelse(results_genome$direction == 1, "Worse survival", "Better survival"))
 chr_mid <- tapply(results_genome$genome_pos, results_genome$chr, mean)
 chr_mid <- chr_mid[chr_order[chr_order %in% names(chr_mid)]]
 
-#Plot:
-ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
-                            color = color_group)) +
+ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value), color = color_group)) +
   geom_point(size = 0.2, alpha = 0.8) +
   scale_color_manual(values = c("Not significant" = "grey",
                                 "Worse survival"  = "firebrick",
@@ -855,7 +736,7 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
   scale_x_continuous(breaks = chr_mid, labels = names(chr_mid),
                      expand = c(0.01, 0.01)) +
   scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
-  geom_vline(xintercept = chr_offsets[-1], linetype = "dashed",
+  geom_vline(xintercept = chr_leftend[-1], linetype = "dashed",
              alpha = 0.25, color = "grey40", linewidth = 0.3) +
   geom_hline(yintercept = -log10(0.05), linetype = "dashed", 
              color = "grey30", linewidth = 0.4) +
@@ -873,8 +754,7 @@ ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
     plot.subtitle = element_text(size = 10, color = "grey40"),
     legend.position = "top",
     legend.title = element_text(size = 10),
-    legend.text = element_text(size = 9)
-  )
+    legend.text = element_text(size = 9))
 ```
 
 We see several "spikes", which show a significant positive or negative impact on survival. We will highlight the top genes from each spike, as well as some other relevant genes in those spikes:
@@ -886,56 +766,48 @@ library(ggrepel)
 genes_to_label <- c("NAP1L4", "HPCAL1", "SHROOM3", "SAP25", "POP4", "BCL7C", "CXCL1", "CXCL8")
 label_df <- results_genome[results_genome$gene %in% genes_to_label, ]
 
-ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value),
-                           color = color_group)) +
-  geom_point(size = 0.7, alpha = 0.8) +
-geom_label_repel(
-  data = label_df,
-  aes(label = gene),
-  size = 3,
-  color = "black",
-  fill = "white",
-  label.size = 0.4,
-  segment.color = "grey30",
-  segment.size = 0.4,
-  box.padding = 0.6,
-  point.padding = 0.3,
-  min.segment.length = 0,
-  max.overlaps = Inf
-) +
-  scale_color_manual(values = c(
+ggplot(results_genome, aes(x = genome_pos, y = -log10(p_value), color = color_group)) +
+  geom_point(size = 0.5, alpha = 0.8) +
+  geom_label_repel(
+    data = label_df,
+    aes(label = gene),
+    size = 3,
+    color = "black",
+    fill = "white",
+    label.size = 0.4,
+    segment.color = "grey30",
+    segment.size = 0.4,
+    box.padding = 0.6,
+    point.padding = 0.3,
+    min.segment.length = 0,
+    max.overlaps = Inf) +
+    scale_color_manual(values = c(
     "Not significant" = "grey",
     "Worse survival" = "firebrick",
-    "Better survival" = "steelblue"
-  )) +
+    "Better survival" = "steelblue")) +
   scale_x_continuous(
     breaks = chr_mid,
     labels = names(chr_mid),
-    expand = c(0.01, 0.01)
-  ) +
+    expand = c(0.01, 0.01)) +
   scale_y_continuous(
-    expand = expansion(mult = c(0, 0.08))
-  ) +
+    expand = expansion(mult = c(0, 0.08))) +
   geom_vline(
     xintercept = chr_offsets[-1],
     linetype = "dashed",
     alpha = 0.25,
     color = "grey40",
-    linewidth = 0.3
-  ) +
+    linewidth = 0.3) +
   geom_hline(
     yintercept = -log10(0.05),
     linetype = "dashed",
     color = "grey30",
-    linewidth = 0.4
-  ) +
+    linewidth = 0.4) +
   labs(
     x = "Chromosome",
     y = expression(-log[10](italic(p) * "-value")),
     title = "Genome-wide Association of Gene Amplification with Survival",
     subtitle = "Log-rank test per gene based on copy number status",
-    color = "Survival effect"
-  ) +
+    color = "Survival effect") +
   theme_minimal(base_size = 12) +
   theme(
     axis.text.x = element_text(size = 8),
@@ -946,8 +818,7 @@ geom_label_repel(
     plot.subtitle = element_text(size = 10, color = "grey40"),
     legend.position = "top",
     legend.title = element_text(size = 10),
-    legend.text = element_text(size = 9)
-  )
+    legend.text = element_text(size = 9))
 ```
 
 We are now also going to investigate the correlation of spikes among each other. For that we have to define boundaries for each spike and extract the genes from them. We then plot the correlation between each cluster:
@@ -1060,17 +931,14 @@ matched_subtype <- subtype[match(cluster_barcodes, tumor_patient_ids)]
 p_vals_subtype <- sapply(1:6, function(i) {
   escc_vals <- cluster_matrix[matched_subtype == "ESCC", i]
   eac_vals  <- cluster_matrix[matched_subtype == "AC", i]
-  tryCatch(t.test(escc_vals, eac_vals)$p.value, error = function(e) NA)
-})
+  tryCatch(t.test(escc_vals, eac_vals)$p.value, error = function(e) NA)})
 
 names(p_vals_subtype) <- paste0("Chr ", c(2, 4, 7, 11, 16, 19))
-print(p_vals_subtype)
 
 mean_diff <- sapply(1:6, function(i) {
   escc_vals <- cluster_matrix[matched_subtype == "ESCC", i]
   eac_vals  <- cluster_matrix[matched_subtype == "AC", i]
-  mean(escc_vals, na.rm = TRUE) - mean(eac_vals, na.rm = TRUE)
-})
+  mean(escc_vals, na.rm = TRUE) - mean(eac_vals, na.rm = TRUE)})
 
 color_group <- ifelse(p_vals_subtype >= 0.05, "Not significant",
                 ifelse(mean_diff > 0, "Higher in ESCC", "Higher in EAC"))
@@ -1086,12 +954,11 @@ barplot(-log10(p_vals_subtype),
 abline(h = -log10(0.05), lty = 2, col = "darkgrey")
 legend("topright", legend = c("Higher in ESCC", "Higher in EAC", "Not significant"),
        fill = c("firebrick", "steelblue", "grey70"), cex = 0.8)
-
 ```
 
 Except for the spike on Chromosome 7, all spikes seem to be more associated with one of the subtypes. We know from our previous analysis, that survival prognosis is significantly better for ESCC compared to EAC, at least in our cohort. Although spikes seem to correlate with subtypes, this correlation alone is not the reason for their impact on survival, since we can see that the positive spikes (4 and 11) don't both correlate with ESCC, and the negative spikes (2, 7, 16, 19) don't all correlate with EAC. However, we still see that part of the significance of these results might stem from the fact that they are associated with one of the cancer subtypes.
 
-## 5.8 Building a regression model
+## 5.8 Building a Regression Model
 
 Although it is very difficult to asses a causality between the identified genomic regions and an impact of survival, we can still use these results to build a regression model. This will help predict the survival for a patient based on their sCNA profile:
 
@@ -1140,9 +1007,9 @@ km_group(group1, group2, "Cox Risk Score", "High", "Low")
 
 We see, that the Risk Score provided by the Cox Model predicts survival very well for our patient cohort. Nevertheless, for a real validation of the regression model, the Risk Score would have to be testes on a different cohort, that wasn't used for training of the regression model. This limitation was due to the low number of samples (n=185) that were available for our analysis.
 
-## 5.9 Causality vs. correlation
+## 5.9 Causality vs. Correlation
 
-Investigating for each top gene the relationship with expression, to identify for which genes there might actually be causality instead of just correlation. For that, we are going to perform the Logrank Tests for expression (km_gene_logrank) on all spike genes.
+We finally wanted to investigate for each top gene the relationship with expression, to identify for which genes there might actually be causality instead of just correlation. For that, we are going to perform the Logrank Tests for expression (km_gene_logrank) on all spike genes.
 
 ```{r}
 spike_genes <- c("NAP1L4", "HPCAL1", "SHROOM3", "SAP25", "POP4", "BCL7C")
@@ -1168,3 +1035,4 @@ km_gene("HPCAL1")
 ## Sources
 
 Loew A, Schneider C, Pflüger M, Mantke R, Weylandt KH, Gretschel S. Versorgungsrealität des Ösophaguskarzinoms im Bundesland Brandenburg : Ein Vergleich zwischen Plattenepithel- und Adenokarzinomen [Treatment reality of esophageal cancer in the Federal State of Brandenburg : Comparison between squamous cell carcinoma and adenocarcinoma]. Chirurgie (Heidelb). 2024 Oct;95(10):825-832.
+
