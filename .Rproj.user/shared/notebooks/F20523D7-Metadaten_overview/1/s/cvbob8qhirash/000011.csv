@@ -1,6 +1,0 @@
-"0",""
-"0","# Ethnizität  "
-"0","eth_table <- as.data.frame(table(sample_metadata$ethnicity))"
-"0","colnames(eth_table) <- c(""Ethnizität"", ""Anzahl"")"
-"0","eth_table$Prozent <- round(eth_table$Anzahl / sum(eth_table$Anzahl) * 100, 1)"
-"0","kable(eth_table)"

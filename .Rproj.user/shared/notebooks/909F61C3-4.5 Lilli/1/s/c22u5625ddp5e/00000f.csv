@@ -1,5 +1,0 @@
-"0","rho_table <- top20_df[order(top20_df$correlation, decreasing = TRUE), c(""gene"", ""correlation"")]"
-"0","rho_table$correlation <- round(rho_table$correlation, 3)"
-"0","rownames(rho_table) <- NULL"
-"0","colnames(rho_table) <- c(""Gene"", ""Spearman rho"")"
-"0","rho_table"

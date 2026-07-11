@@ -1,2 +1,0 @@
-"0","data_se <- readRDS(""data_se.rds"")"
-"0","sample_metadata <- as.data.frame(colData(data_se))"

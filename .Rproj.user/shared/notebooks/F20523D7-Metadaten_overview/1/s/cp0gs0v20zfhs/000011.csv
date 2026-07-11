@@ -1,6 +1,0 @@
-"0","#Welche Art von Krebs? Zusammenhang?"
-"0",""
-"0","library(knitr)"
-"0","primary_diaTable <- as.data.frame(table(sample_metadata$primary_diagnosis))"
-"0","colnames(primary_diaTable) <- c(""Art"", ""Anzahl"")"
-"0","kable(primary_diaTable)"

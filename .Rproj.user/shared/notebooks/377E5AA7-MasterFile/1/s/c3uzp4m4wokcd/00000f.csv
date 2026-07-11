@@ -1,6 +1,0 @@
-"0","summary_table <- data.frame("
-"0","  Category = c(""MAF Patients"", ""TPM samples"", ""TPM tumour"", ""TPM normal"", "
-"0","               ""TPM metastatic"", ""Matched (MAF+TPM)"", ""only in MAF"", ""only in TPM""),"
-"0","  Counts = c(185, 198, 184, 13, 1, 183, 2, 15)"
-"0",")"
-"0","summary_table"

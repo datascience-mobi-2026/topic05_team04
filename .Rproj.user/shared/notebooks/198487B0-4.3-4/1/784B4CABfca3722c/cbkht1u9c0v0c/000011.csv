@@ -1,4 +1,0 @@
-"0","all_pw_genes <- unique(unlist(pathways_ext))"
-"2","Error in h(simpleError(msg, call)) : 
-  error in evaluating the argument 'x' in selecting a method for function 'unique': object 'pathways_ext' not found
-"

@@ -1,8 +1,0 @@
-"0","# target genes whose expression should change if the driver mutation has an effect"
-"0","driver_targets <- list("
-"0","  TP53   = c(""CDKN1A"", ""MDM2"", ""BAX"", ""GADD45A"", ""BBC3""),"
-"0","  NFE2L2 = c(""NQO1"", ""HMOX1"", ""GCLM"", ""GCLC"", ""TXNRD1""),"
-"0","  PIK3CA = c(""AKT1"", ""MTOR"", ""RPS6KB1"", ""EIF4EBP1"", ""PTEN""),"
-"0","  ARID1A = c(""EZH2"", ""CDKN1A"", ""CCND1"", ""MYC"", ""TP63""),"
-"0","  NOTCH1 = c(""HES1"", ""HEY1"", ""HEY2"", ""MYC"", ""CCND1"")"
-"0",")"

@@ -1,3 +1,0 @@
-"0","maf_data <- readRDS(""maf_data.rds"")"
-"0","cnv_data <- readRDS(""cnv_data.rds"")"
-"0","data_se  <- readRDS(""data_se.rds"")"

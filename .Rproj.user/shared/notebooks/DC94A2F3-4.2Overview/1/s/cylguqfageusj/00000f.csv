@@ -1,6 +1,0 @@
-"0","# how many genes are actually significantly different between ESCC and EAC?"
-"0","sum(p_adj < 0.05, na.rm = TRUE)"
-"1","[1]"
-"1"," 17808"
-"1","
-"

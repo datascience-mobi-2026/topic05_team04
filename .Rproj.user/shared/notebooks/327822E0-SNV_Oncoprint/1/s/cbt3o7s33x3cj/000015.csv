@@ -1,4 +1,0 @@
-"0","library(maftools)"
-"0","maf_data <- readRDS(""maf_data.rds"")"
-"0","library(DT)"
-"0","datatable(maf_data [1:6, 1:10])"

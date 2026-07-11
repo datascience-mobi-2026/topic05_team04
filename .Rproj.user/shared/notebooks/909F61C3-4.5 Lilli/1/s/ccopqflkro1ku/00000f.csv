@@ -1,4 +1,0 @@
-"0","data_se <- readRDS(""data_se.rds"")"
-"0","gistic_allbygene <- readRDS(""gistic_allbygene.rds"")"
-"2","Error in gzfile(file, ""rb"") : cannot open the connection
-"

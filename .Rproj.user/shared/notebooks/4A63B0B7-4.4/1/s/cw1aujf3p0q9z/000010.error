@@ -1,1 +1,0 @@
-{"frames":[],"message":"Error in getBM(attributes = c(\"hgnc_symbol\", \"chromosome_name\", \"start_position\",  : \n  could not find function \"getBM\"\n"}

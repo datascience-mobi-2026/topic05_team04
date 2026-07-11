@@ -1,2 +1,0 @@
-"0","# top 10 genes most highly expressed in ESCC (most positive log2fc)"
-"0","head(results[order(-results$log2fc), c(""gene_name"", ""log2fc"", ""p_adj"")], 10)"

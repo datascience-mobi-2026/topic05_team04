@@ -1,6 +1,0 @@
-"0","library(knitr)"
-"0","# Rasse"
-"0","race_table <- as.data.frame(table(sample_metadata$race))"
-"0","colnames(race_table) <- c(""Herkunft"", ""Anzahl"")"
-"0","race_table$Prozent <- round(race_table$Anzahl / sum(race_table$Anzahl) * 100, 1)"
-"0","kable(race_table)"
