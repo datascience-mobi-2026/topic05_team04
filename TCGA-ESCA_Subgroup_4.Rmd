@@ -2110,7 +2110,7 @@ p_heatmap <- ggplot(heatmap_long, aes(x = patient, y = gene, fill = zscore)) +
   theme(axis.text.x = element_blank(),
         axis.ticks.x = element_blank(),
         legend.text = element_text(size = 18),
-        axis.text.y = element_text(size = 20, face = "bold"),
+        axis.text.y = element_text(size = 5, face = "bold"),
         panel.grid = element_blank(),
         plot.title = element_text(face = "bold", hjust = 0.5, size = 24))
 
@@ -2128,14 +2128,6 @@ final_plot <- p_bar / p_heatmap +
     )
   )
 final_plot
-
-ggsave(
-  filename = "heatmap_top50_DEGs.png",
-  plot = final_plot,
-  width = 12,
-  height = 28,
-  units = "in"
-)
 ```
 
 ##4.3 Subtype Enrichment of Driver Mutations
