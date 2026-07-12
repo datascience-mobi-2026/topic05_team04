@@ -50,5 +50,8 @@ Although we worked on the five subprojects independently, we ensured that in the
 Some later chunks depend on variables created in earlier ones. Do not run chunks out of sequence (in your first run).
 
 ## Results Overview
-
+- ESCA shows several recurrent amplifications and deletions, which points to non-random genomic instability.
+- CNVs are not random at the single-gene level, but rather come in genomic clusters.
+- Many relevant driver genes show a clear correlation with genomic amplification
+- Some overexpressed genes were not significantly associated with amplification, showing that expression can also result from mechanisms other than gene amplification.
 
