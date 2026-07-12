@@ -6,12 +6,12 @@ Esophageal carcinoma (ESCA) is a highly aggressive cancer of the esophagus with 
 
 ### Project Overview And Structure
 To ensure a structured approach to our project, we divided the intended analyses in five subprojects, some of which are interdependent or influence one another.
-Over the course of our proejct, we first focused on examining the provided datasets independently of one another before attempting to identify biologically relevant connections by integrating multiple datasets.
-Subproject 1: SNV Oncoprint
-Subproject 2: Integrated SNV + sCNA Oncoprint and CNV Analysis
-Subproject 3: Healthy vs. Tumor Samples
-Subproject 4: Subtypes
-Subproject 5: Survival Analysis
+Over the course of our project, we first focused on examining the provided datasets independently of one another before attempting to identify biologically relevant connections by integrating multiple datasets:
+- Subproject 1: SNV Oncoprint
+- Subproject 2: Integrated SNV + sCNA Oncoprint and CNV Analysis
+- Subproject 3: Healthy vs. Tumor Samples
+- Subproject 4: Subtypes
+- Subproject 5: Survival Analysis
 We structured the final code of all our analysis steps into the document "TCGA-ESCA_Subgroup_4.Rmd" which can be found in our main branch. The code is ordered by projects 1-5 with subsections for each project (have a look at outline). There is also the section "0: Data Download" at the beginning of our code, which downloads all the data from the TCGA databank and annotates it in a way so that it can be used in our analysis. 
 If the chunks are run subsequently from top to bottom, the code should work flawlessly. Between each chunk, there are descriptions of the applied methods and relevance of the analysis, as well as some biological interpretation of our findings.
 
