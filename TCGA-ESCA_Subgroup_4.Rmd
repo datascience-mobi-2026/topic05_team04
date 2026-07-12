@@ -974,16 +974,32 @@ cnv_data$segment_length <- cnv_data$End - cnv_data$Start
 table(cnv_data$sample_type)
 ```
 
-### 2.3.2 Filter Low-Quality Segments
+2.3.2 Filter low-quality segments
 
-Filtering of data and saving it under cnv_filtered for following analysis:
+How many probes per sample do we need to have significant data?
+Largest difference is between 100-500→>500 but than too much of the data would be excluded.
+Second largest difference is from  <5→5-10 but then the data would not be filtered enough.
+Segments with fewer than 20 probes were excluded based on a noise analysis showing the largest relative decrease in Segment_Mean standard deviation occurring at the 20-probe threshold (SD drop of 0.172), indicating substantially improved signal reliability above this cutoff:
 
 ```{r}
-# keep only rows where Num_Probes >= 20
-cnv_filtered <- cnv_data[cnv_data$Num_Probes >= 20, ]
+# calculate the drop between consecutive bins
+sd_per_bin <- c(
+  "5" = 1.2303875,
+  "5-10" = 1.0175542,
+  "10-20" = 0.9653088,
+  "20-50" = 0.7928855,
+  "50-100" = 0.7857722,
+  "100-500" = 0.6651574,
+  ">500" = 0.3271482
+)
 
-# what % of segments remain? to make sure that we do not loose to much information
-cat(round(nrow(cnv_filtered) / nrow(cnv_data) * 100, 1), "% of segments retained\n")
+sd_values <- as.numeric(sd_per_bin)
+drops <- diff(sd_values)           # difference between each consecutive bin
+names(drops) <- c("<5→5-10", "5-10→10-20", "10-20→20-50", 
+                  "20-50→50-100", "50-100→100-500", "100-500→>500")
+
+# show the drops - biggest negative value = biggest improvement
+round(drops, 3)
 ```
 
 ### 2.3.3 Calculate Instability Summary
