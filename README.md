@@ -37,7 +37,7 @@ For our analysis, we tried to use as little packages as possible, and implement 
 - corrplot
 
 ### How to Run
-1. Open the final Rmd "TCGA-ESCA_Subgroup_4.Rmd" in RStudio
+1. Open the final Rmd "5.4Code.Rmd" in RStudio
 2. Run all chunks from top to bottom
 
 Important: Dont forget to run the section 0. which ensures that the data is loaded via the setup chunk.
