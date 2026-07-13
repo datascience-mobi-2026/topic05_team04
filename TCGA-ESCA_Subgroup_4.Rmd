@@ -917,6 +917,7 @@ Afterwards we calculate the Fraction genome altered of each patient (but only th
 
 ```{r}
 # get one row per unique patient with their sample type
+cnv_filtered <- cnv_data[cnv_data$Num_Probes >= 20, ]
 patients <- unique(cnv_filtered[, c("Sample", "sample_type")])
 
 # create empty columns to fill in the loop
