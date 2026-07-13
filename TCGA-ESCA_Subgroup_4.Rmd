@@ -885,7 +885,7 @@ cnv_data$segment_length <- cnv_data$End - cnv_data$Start
 table(cnv_data$sample_type)
 ```
 
-2.3.2 Filter low-quality segments
+### 2.3.2 Filter low-quality segments
 
 How many probes per sample do we need to have significant data?
 Largest difference is between 100-500→>500 but than too much of the data would be excluded.
@@ -894,15 +894,14 @@ Segments with fewer than 20 probes were excluded based on a noise analysis showi
 
 ```{r}
 # calculate the drop between consecutive bins
-sd_per_bin <- c(
-  "5" = 1.2303875,
-  "5-10" = 1.0175542,
-  "10-20" = 0.9653088,
-  "20-50" = 0.7928855,
-  "50-100" = 0.7857722,
-  "100-500" = 0.6651574,
-  ">500" = 0.3271482
-)
+breaks <- c(0, 5, 10, 20, 50, 100, 500, Inf)
+labels <- c("5", "5-10", "10-20", "20-50", "50-100", "100-500", ">500")
+
+cnv_data$probe_bin <- cut(cnv_data$Num_Probes, 
+                           breaks = breaks, 
+                           labels = labels, 
+                           right = FALSE)
+sd_per_bin <- tapply(cnv_data$Segment_Mean, cnv_data$probe_bin, sd, na.rm = TRUE)
 
 sd_values <- as.numeric(sd_per_bin)
 drops <- diff(sd_values)           # difference between each consecutive bin
