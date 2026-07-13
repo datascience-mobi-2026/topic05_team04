@@ -1796,7 +1796,7 @@ overview_IDs$sample_type <- ifelse(overview_IDs$sample_type == "11", "normal",
                              ifelse(overview_IDs$sample_type == "06", "metastatic", "tumor"))
 
 overview_IDs <- overview_IDs[order(overview_IDs$MAF == "woMAF", overview_IDs$TPM == "woTPM"),]
-View(overview_IDs)
+head(overview_IDs)
 ```
 
 ```{r}
