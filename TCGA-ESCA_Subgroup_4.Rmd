@@ -112,8 +112,6 @@ Oncoprint_Pairs <- aggregate(impact_score ~ Tumor_Sample_Barcode + Hugo_Symbol, 
 maf_filtered <- merge(maf_filtered, Oncoprint_Pairs, by = c("Tumor_Sample_Barcode", "Hugo_Symbol", "impact_score"))
 
 maf_filtered <- maf_filtered[!duplicated(maf_filtered[, c("Tumor_Sample_Barcode", "Hugo_Symbol")]), ]
-
-head(maf_filtered)
 ```
 
 In an oncoprint we try to depict mostly/only relevant genes for the cancer, so the recurrently mutated ones.
@@ -133,8 +131,6 @@ mutation_frequency[1:100]
 top20_mutationfrequency <- c("TP53", "NFE2L2", "PIK3CA", "ARID1A", "NOTCH1", "CDKN2A", "SMAD4", "KMT2D", "ERBB2", "SMARCA4", "NOTCH3", "FAT3", "FAT4", "EP300", "CDH11", "KMT2C", "ERBB4", "ASXL3", "PRKDC", "SPTA1")
 
 maf_filtered_top20genes <- maf_filtered[maf_filtered$Hugo_Symbol %in% top20_mutationfrequency, ]
-
-maf_filtered_top20genes
 ```
 
 The oncoprint depicts one row per gene, one column per patient.
@@ -155,7 +151,6 @@ for (i in seq_len(nrow(maf_filtered_top20genes))) {
 }
 
 dim(oncoprint_matrix)
-head(oncoprint_matrix)
 ```
 
 An important feature of an oncoprint is the ordering of genes and patients to highlight recurrent alteration patterns.
