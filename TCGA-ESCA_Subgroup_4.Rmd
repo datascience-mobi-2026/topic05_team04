@@ -929,7 +929,7 @@ patients$n_gains <- NA
 patients$n_losses <- NA
 patients$fraction_genome_altered <- NA
 
-# loop through each patient -> get all segments belonging to this patient (number of segments, gains, losses, FGA (wich is sum of altered segment lengths / genome size))
+# which is sum of altered segment lengths / genome size))
 for (i in seq_len(nrow(patients))) {
   rows <- cnv_filtered[cnv_filtered$Sample == patients$Sample[i], ]
   patients$n_segments[i] <- nrow(rows)
