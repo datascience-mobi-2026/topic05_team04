@@ -3224,7 +3224,7 @@ km_gene("HPCAL1")
 ```
 
 Our analysis demonstrates that both HPCAL1 amplification (p \< 0.01)and elevated expression levels show a significant negative impact on patient survival.
-These findings align with recent literature identifying HPCAL1 as a negative prognostic biomarker in other malignancies, including lung cancer, acute myeloid leukemia, and colorectal cancer (Wang et al., 2022; Cheng et al., 2025; Cheng et al., 2026), thereby substantiating its potential prognostic value for esophageal squamous cell carcinoma (ESCA).
+These findings align with recent literature identifying HPCAL1 as a negative prognostic biomarker in other malignancies, including lung cancer, acute myeloid leukemia, and colorectal cancer (Wang et al., 2022; Cheng et al., 2025; Cheng et al., 2026), thereby substantiating its potential prognostic value for esophageal carcinoma (ESCA).
 Furthermore, current research indicates that the antihistamine desloratadine can inhibit HPCAL1 activity via an NMT1-dependent activation pathway (Xiang-Peng et al., 2023; Cheng et al., 2026).
 This mechanism highlights a promising suggestion for off-label use of desloratadine targeting HPCAL1-overexpressing cancers, including specific subtypes of ESCA.
 
