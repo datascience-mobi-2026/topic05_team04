@@ -2909,7 +2909,7 @@ We also don't see any significant association with negative/positive survival pr
 We can now check the impact on survival of certain overexpressed genes, that we have identified from the Volcano-Plot in subproject 3:
 
 ```{r}
-overexpressed_genes <- c("CXCL1", "CDCA3", "MMP3", "UBE2C", "DBF4", "NEK2")
+overexpressed_genes <- c("CXCL1", "CDCA3", "MMP3", "UBE2C", "DBF4", "NEK2", "MMP1", "HOXC10")
 df_kmgenes <- data.frame()
 for (gene in overexpressed_genes) {
   result <- km_gene_logrank(gene)
@@ -2920,6 +2920,21 @@ for (gene in overexpressed_genes) {
 }
 rownames(df_kmgenes) <- NULL
 df_kmgenes
+```
+
+And certain underexpressed genes:
+```{r}
+underexpressed_genes <- c("LIPF", "GKN1", "ATP4A", "ATP4B", "PGA5", "MT1M")
+df_kmgenes_un <- data.frame()
+for (gene in overexpressed_genes) {
+  result <- km_gene_logrank(gene)
+  p <- as.numeric(result["p"])
+  direction <- result["direction"]
+  df_kmgene_un <- data.frame(gene = gene, pvalue = p, direction = direction)
+  df_kmgenes_un <- rbind(df_kmgenes_un, df_kmgene_un)
+}
+rownames(df_kmgenes_un) <- NULL
+df_kmgenes_un
 ```
 
 Of the over-/underexpressed genes, none have a statistically significant impact on survival (p\>0.05).
