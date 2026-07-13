@@ -113,7 +113,7 @@ maf_filtered <- merge(maf_filtered, Oncoprint_Pairs, by = c("Tumor_Sample_Barcod
 
 maf_filtered <- maf_filtered[!duplicated(maf_filtered[, c("Tumor_Sample_Barcode", "Hugo_Symbol")]), ]
 
-maf_filtered
+head(maf_filtered)
 ```
 
 In an oncoprint we try to depict mostly/only relevant genes for the cancer, so the recurrently mutated ones.
@@ -146,10 +146,6 @@ The dimensions of the oncoprint_matrix were checked to see if everything went co
 As expected the matrix consists of 20 rows (genes) and 185 columns (patients).
 
 ```{r}
-oncoprint_genes <- unique(maf_filtered_top20genes$Hugo_Symbol)
-
-oncoprint_patients <- all_patients
-
 oncoprint_matrix <- matrix("None", nrow = length(top20_mutationfrequency), ncol = length(all_patients), dimnames = list(top20_mutationfrequency, all_patients))
 
 for (i in seq_len(nrow(maf_filtered_top20genes))) {
