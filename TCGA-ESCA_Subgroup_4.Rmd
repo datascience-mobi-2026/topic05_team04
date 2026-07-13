@@ -944,7 +944,7 @@ table(instability_summary$sample_type)
 
 ## 2.4 Genomic Instability per Patient
 
-We want to visualize genomic instability per tumor patient as a stacke serves as a basis for further survival analysis by stratifying patients into high and low instability groups.
+We want to visualize genomic instability per tumor patient as a stack serves as a basis for further survival analysis by stratifying patients into high and low instability groups.
 
 ```{r}
 # choose only tumor samples
