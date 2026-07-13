@@ -13,8 +13,9 @@ Over the course of our project, we first focused on examining the provided datas
 - Subproject 4: Subtypes
 - Subproject 5: Survival Analysis
 
-We structured the final code of all our analysis steps into the document "TCGA-ESCA_Subgroup_4.Rmd" which can be found in our main branch. The code is ordered by projects 1-5 with subsections for each project (have a look at outline). There is also the section "0: Data Download" at the beginning of our code, which downloads all the data from the TCGA databank and annotates it in a way so that it can be used in our analysis. 
+We structured the final code of all our analysis steps into the document "5.4Code.Rmd" which can be found in our main branch alongside the same document as a pdf version called "5.4Code.pdf". The code is ordered by projects 1-5 with subsections for each project (have a look at outline). There is also the section "0: Data Download" at the beginning of our code, which downloads all the data from the TCGA databank and annotates it in a way so that it can be used in our analysis. 
 If the chunks are run subsequently from top to bottom, the code should work flawlessly. Between each chunk, there are descriptions of the applied methods and relevance of the analysis, as well as some biological interpretation of our findings.
+Over the course of our project, we used several branches to avoid conflicts during code editing, however all of our final code can be found in the main branch while the other branches can be disregarded.
 
 ### Data
 All data was obtained from TCGA-ESCA via the GDC portal with TCGAbiolinks using the instructions from GitHub.
